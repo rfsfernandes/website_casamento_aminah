@@ -1,10 +1,7 @@
 ---
 // O desenhador de códigos QR, vindo do rsvpeventapp (apps/rsvp/src/views/qr.ts): uma janela que se abre a partir
-// de qualquer botão [data-qr]. O código é feito no browser por /qr.js (codificador e desenho); o link nunca sai
+// de qualquer botão [data-qr]. O QR é feito no browser por /qr.js (codificador e desenho); o link nunca sai
 // da página. As escolhas ficam guardadas neste browser (localStorage), não no servidor.
-//
-// Com data-qr-code (há código de acesso), pode-se escolher entre pedir o código depois de ler o QR ou
-// incluí-lo no QR (/?c=CÓDIGO, entra direto).
 interface Props {
   /** Cor de destaque do convite (legível em branco). */
   accent: string;
@@ -51,13 +48,6 @@ const backs: [string, string, string][] = [['#ffffff', 'Branco', ''], [bg, 'Pape
         <p class="hint">Para imprimir, use pelo menos 2,5 cm de lado e pontos escuros num fundo claro.</p>
       </div>
       <form class="qr-opts" data-qr-form>
-        <fieldset data-qr-codeopt hidden>
-          <legend>Código de acesso</legend>
-          <div class="qr-codeopt">
-            <label><input type="radio" name="withCode" value="no" /><b>Pedir o código</b><span>O QR abre o convite e quem o ler escreve o código impresso ao lado.</span></label>
-            <label><input type="radio" name="withCode" value="yes" /><b>Incluir o código no QR</b><span>Abre o convite logo, sem escrever nada. Quem tiver uma foto do QR também entra.</span></label>
-          </div>
-        </fieldset>
         <fieldset>
           <legend>Estilo dos pontos</legend>
           <div class="chips">
@@ -116,9 +106,9 @@ const backs: [string, string, string][] = [['#ffffff', 'Branco', ''], [bg, 'Pape
     const Q = window.rsvpQr, cv = dlg.querySelector('[data-qr-canvas]'), form = dlg.querySelector('[data-qr-form]');
     const pxSel = dlg.querySelector('[data-qr-px]'), check = dlg.querySelector('[data-qr-check]'), warn = dlg.querySelector('[data-qr-warn]');
     const key = 'qr:' + dlg.dataset.event;
-    const defaults = { dots: 'soft', corners: 'rounded', color: dlg.dataset.color, cornerColor: '', background: '#ffffff', px: '1024', withCode: 'no' };
+    const defaults = { dots: 'soft', corners: 'rounded', color: dlg.dataset.color, cornerColor: '', background: '#ffffff', px: '1024' };
     let st = Object.assign({}, defaults), code = null, file = 'convite', timer = 0, target = null;
-    const codeOpt = dlg.querySelector('[data-qr-codeopt]'), noteEl = dlg.querySelector('[data-qr-note]');
+    const noteEl = dlg.querySelector('[data-qr-note]');
     try {
       const saved = JSON.parse(localStorage.getItem(key) || '{}');
       if (saved && typeof saved === 'object') Object.assign(st, saved);
@@ -177,21 +167,15 @@ const backs: [string, string, string][] = [['#ffffff', 'Branco', ''], [bg, 'Pape
       }, 250);
     };
 
-    // O que o QR abre: o link e, se se escolher, o código de acesso (/?c=CÓDIGO entra direto).
+    // O que o QR abre: o endereço do convite.
     const point = () => {
-      const withCode = !!target.code && st.withCode === 'yes';
-      const url = withCode ? target.url + '?c=' + encodeURIComponent(target.code) : target.url;
+      const url = target.url;
       try { code = Q.encode(url, 'M'); } catch (err) { code = null; return false; }
       dlg.dataset.url = url;
       dlg.querySelector('[data-qr-url]').textContent = url;
-      const note = !target.code
-        ? target.note
-        : withCode
-          ? 'Este QR leva o código (' + target.code + '): quem o ler entra direto. Se mudar o código, este QR deixa de abrir o convite e tem de guardar um novo.'
-          : 'O QR abre o link. Quem o ler ainda tem de escrever o código (' + target.code + '): imprima-o ao lado.';
-      noteEl.hidden = !note;
-      noteEl.textContent = note || '';
-      file = target.file + (withCode ? '-com-codigo' : '');
+      noteEl.hidden = !target.note;
+      noteEl.textContent = target.note || '';
+      file = target.file;
       return true;
     };
 
@@ -205,7 +189,7 @@ const backs: [string, string, string][] = [['#ffffff', 'Branco', ''], [bg, 'Pape
 
     form.addEventListener('change', (e) => {
       const t = e.target;
-      if (t.type === 'radio') { st[t.name] = t.value; if (t.name === 'withCode') point(); change(); }
+      if (t.type === 'radio') { st[t.name] = t.value; change(); }
     });
     form.addEventListener('input', (e) => { const f = e.target.dataset.custom; if (f) { st[f] = e.target.value; change(); } });
     form.addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) { st[b.dataset.sw] = b.dataset.v; change(); } });
@@ -214,8 +198,7 @@ const backs: [string, string, string][] = [['#ffffff', 'Branco', ''], [bg, 'Pape
     document.addEventListener('click', (e) => {
       const b = e.target.closest('[data-qr]');
       if (!b) return;
-      target = { url: b.dataset.qr, code: b.dataset.qrCode || '', note: b.dataset.qrNote || '', file: slug(b.dataset.qrFile || b.dataset.qrLabel || 'convite') };
-      codeOpt.hidden = !target.code;
+      target = { url: b.dataset.qr, note: b.dataset.qrNote || '', file: slug(b.dataset.qrFile || b.dataset.qrLabel || 'convite') };
       if (!point()) return;
       dlg.querySelector('[data-qr-for]').textContent = b.dataset.qrLabel || '';
       check.textContent = '';
@@ -278,12 +261,6 @@ const backs: [string, string, string][] = [['#ffffff', 'Branco', ''], [bg, 'Pape
   .qr-opts { display: grid; gap: 16px; }
   .qr-opts fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; }
   .qr-opts legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 8px; font-family: var(--f-caps); }
-  .qr-codeopt { display: grid; gap: 8px; }
-  .qr-codeopt label { position: relative; display: grid; gap: 2px; padding: 10px 12px 10px 38px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; background: var(--panel); }
-  .qr-codeopt input { position: absolute; left: 13px; top: 13px; margin: 0; accent-color: var(--verde); }
-  .qr-codeopt b { font-weight: 600; font-size: 14px; }
-  .qr-codeopt span { font-size: 13px; color: var(--muted); }
-  .qr-codeopt label:has(input:checked) { border-color: var(--verde); box-shadow: 0 0 0 1px var(--verde); }
   .qr-dlg .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .qr-dlg .chip { position: relative; display: grid; justify-items: center; gap: 6px; padding: 10px 6px 8px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font-size: 12px; background: var(--panel); transition: border-color .2s, box-shadow .2s; }
   .qr-dlg .chip input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }

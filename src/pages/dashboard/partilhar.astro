@@ -1,22 +1,16 @@
 ---
-// Partilhar: o código impresso no convite, o link e o código QR (como em "Partilhar" no rsvpeventapp).
-// O convite é entregue em papel: não há links pessoais nem envio por email ou WhatsApp.
+// Partilhar: o prazo para confirmar e o código QR (como em "Partilhar" no rsvpeventapp).
+// O convite é entregue em papel e os convidados entram pelo QR code: não há link para copiar, links pessoais
+// nem envio por email ou WhatsApp.
 import Dashboard from '../../layouts/Dashboard.astro';
 import QrDialog from '../../components/QrDialog.astro';
-import { lerCodigo } from '../../lib/acesso';
 import { lerPrazo, prazoPassou, textoPrazo } from '../../lib/prazo';
 
 export const prerender = false;
 
-const [codigo, prazo] = await Promise.all([lerCodigo(), lerPrazo()]);
+const prazo = await lerPrazo();
 const fechado = prazoPassou(prazo);
 const url = `${Astro.url.origin}/`;
-const comCodigo = codigo ? `${url}?c=${codigo}` : null;
-const aviso = {
-  guardado: ['Código guardado.', false],
-  removido: ['Código removido: o convite está aberto a quem tiver o link.', false],
-  invalido: ['O código tem de ter entre 4 e 24 letras ou números.', true],
-}[Astro.url.searchParams.get('codigo') ?? ''] as [string, boolean] | undefined;
 const avisoPrazo = {
   guardado: ['Prazo guardado.', false],
   invalido: ['Essa data (ou hora) não é válida.', true],
@@ -27,64 +21,21 @@ const avisoPrazo = {
   title="Partilhar · RSVP Aminah & Luís"
   aba="partilhar"
   h1="Partilhar"
-  sub="Como os convidados abrem o convite (o link, o QR code e o código impresso) e até quando podem responder."
+  sub="O QR code que vai impresso no convite e até quando os convidados podem responder."
 >
-  {aviso && <p class:list={['notice', { err: aviso[1] }]} role="status">{aviso[0]}</p>}
   {avisoPrazo && <p class:list={['notice', { err: avisoPrazo[1] }]} role="status">{avisoPrazo[0]}</p>}
 
-  <section class="card partilha-grid" aria-labelledby="codigo-h" id="codigo">
+  <section class="card qr-card" aria-labelledby="qr-card-h" id="qr">
     <div>
-      <h2 id="codigo-h">Código do convite</h2>
-      {
-        codigo ? (
-          <>
-            <p class="codigo">{codigo}</p>
-            <p class="sub">
-              Quem abrir o site (ex.: pelo QR code) tem de escrever este código. Define-o antes de imprimir e não o mudes
-              depois: o código antigo deixa de funcionar.
-            </p>
-          </>
-        ) : (
-          <p class="note-box alerta">
-            Ainda sem código: o convite está aberto a quem tiver o link. Escolhe o código que vai impresso no convite.
-          </p>
-        )
-      }
+      <h2 id="qr-card-h">Código QR para o convite</h2>
+      <p class="sub">
+        Escolha o estilo, as cores e o tamanho, e guarde um PNG para imprimir no convite. Quem ler o QR abre o convite.
+        O QR é feito neste browser; nada é enviado para fora.
+      </p>
     </div>
-    <div class="codigo-lado">
-      <form method="post" action="/api/admin/codigo" class="codigo-form">
-        <label class="sr" for="novo-codigo">{codigo ? 'Novo código' : 'Código'}</label>
-        <input
-          id="novo-codigo"
-          class="inp"
-          name="codigo"
-          type="text"
-          placeholder={codigo ? 'Novo código' : 'Ex.: SERRALHEIRA'}
-          minlength="4"
-          maxlength="24"
-          autocomplete="off"
-          required
-        />
-        <button
-          class="btn primary"
-          type="submit"
-          data-confirm={codigo ? 'Mudar o código? Quem tem o convite impresso com o código antigo deixa de conseguir entrar.' : undefined}
-        >
-          {codigo ? 'Mudar' : 'Guardar'}
-        </button>
-      </form>
-      <p class="sub">Letras e números (4 a 24); maiúsculas, espaços e acentos não contam.</p>
-      {
-        codigo && (
-          <form method="post" action="/api/admin/codigo">
-            <input type="hidden" name="remover" value="1" />
-            <button class="link" type="submit" data-confirm="Remover o código? O convite fica aberto a quem tiver o link.">
-              Remover código
-            </button>
-          </form>
-        )
-      }
-    </div>
+    <button class="btn primary" type="button" data-qr={url} data-qr-label="Convite: Aminah & Luís" data-qr-file="convite-aminah-luis">
+      Criar o código QR
+    </button>
   </section>
 
   <section class="card partilha-grid" aria-labelledby="prazo-h" id="prazo">
@@ -107,76 +58,10 @@ const avisoPrazo = {
     </form>
   </section>
 
-  <section class="card" aria-labelledby="link-h">
-    <h2 id="link-h">Link do convite</h2>
-    <p class="sub">{codigo ? 'Quem abrir este link escreve o código para ver o convite.' : 'Quem tiver este link vê o convite.'}</p>
-    <div class="linhas">
-      <div class="copy-row">
-        <input readonly value={url} aria-label="Link do convite" />
-        <button class="btn" type="button" data-copy={url}>Copiar link</button>
-      </div>
-      {
-        codigo && comCodigo && (
-          <>
-            <div class="copy-row">
-              <span class="code-chip">{codigo}</span>
-              <button class="btn" type="button" data-copy={codigo}>Copiar código</button>
-            </div>
-            <p class="sub">Link que já leva o código (entra direto, sem escrever nada):</p>
-            <div class="copy-row">
-              <input readonly value={comCodigo} aria-label="Link com o código" />
-              <button class="btn" type="button" data-copy={comCodigo}>Copiar link com código</button>
-            </div>
-          </>
-        )
-      }
-    </div>
-  </section>
-
-  <section class="card qr-card" aria-labelledby="qr-card-h" id="qr">
-    <div>
-      <h2 id="qr-card-h">Código QR para o convite</h2>
-      <p class="sub">
-        {
-          `Escolha o estilo, as cores e o tamanho, e guarde um PNG para imprimir no convite. ${
-            codigo ? 'Pode pôr o código dentro do QR (entra direto) ou pedi-lo depois de ler o QR. ' : ''
-          }O QR é feito neste browser; o link não é enviado a mais ninguém.`
-        }
-      </p>
-    </div>
-    <button
-      class="btn primary"
-      type="button"
-      data-qr={url}
-      data-qr-label="Convite: Aminah & Luís"
-      data-qr-file="convite-aminah-luis"
-      data-qr-code={codigo ?? undefined}
-      data-qr-note={codigo ? undefined : 'Sem código: quem ler este QR vê o convite. Se definir um código, o QR continua a servir, mas passa a pedir o código.'}
-    >
-      Criar o código QR
-    </button>
-  </section>
-
   <QrDialog accent="#3e513c" bg="#f3dbb9" />
 </Dashboard>
 
 <script is:inline>
-  document.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-copy]');
-    if (!b) return;
-    try {
-      await navigator.clipboard.writeText(b.dataset.copy);
-      const t = b.textContent;
-      b.textContent = 'Copiado';
-      setTimeout(() => (b.textContent = t), 1500);
-    } catch (err) {}
-  });
-  // Confirmação antes de mudar ou remover o código.
-  document.querySelectorAll('[data-confirm]').forEach((b) =>
-    b.closest('form').addEventListener('submit', (e) => {
-      if (!confirm(b.dataset.confirm)) e.preventDefault();
-    }),
-  );
   if (location.hash === '#qr') document.querySelector('[data-qr]')?.focus();
 </script>
 
@@ -189,33 +74,6 @@ const avisoPrazo = {
   }
   .partilha-grid h2 {
     margin-bottom: 10px;
-  }
-  .codigo {
-    font-family: var(--f-caps);
-    font-size: 2rem;
-    letter-spacing: 0.18em;
-    word-break: break-all;
-    margin: 0 0 6px;
-  }
-  .codigo-lado {
-    display: grid;
-    gap: 6px;
-  }
-  .codigo-lado form {
-    margin: 0;
-  }
-  .codigo-lado .sub {
-    margin: 0;
-  }
-  .codigo-form {
-    display: flex;
-    gap: 8px;
-  }
-  .codigo-form .inp {
-    flex: 1;
-    border-radius: 999px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
   }
   .prazo-data {
     font-family: var(--f-caps);
@@ -240,13 +98,6 @@ const avisoPrazo = {
       grid-column: 1 / -1;
     }
   }
-  .linhas {
-    display: grid;
-    gap: 10px;
-  }
-  .linhas .sub {
-    margin: 6px 0 0;
-  }
   .qr-card {
     display: flex;
     flex-wrap: wrap;
@@ -257,16 +108,6 @@ const avisoPrazo = {
   .qr-card .sub {
     max-width: 70ch;
     margin-bottom: 0;
-  }
-  .link {
-    font: inherit;
-    font-size: 0.85rem;
-    background: none;
-    border: 0;
-    color: var(--danger);
-    cursor: pointer;
-    text-decoration: underline;
-    padding: 0;
   }
   @media (max-width: 760px) {
     .partilha-grid {

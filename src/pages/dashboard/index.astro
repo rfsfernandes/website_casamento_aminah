@@ -5,12 +5,11 @@ import Dashboard from '../../layouts/Dashboard.astro';
 import { listRsvps } from '../../lib/db';
 import { IDADES, IDADE_ADULTO, idadeCurta, idadeLabel } from '../../lib/rsvp';
 import { lerPrazo, prazoPassou, textoPrazo } from '../../lib/prazo';
-import { lerCodigo } from '../../lib/acesso';
 import { eMesa, lerPlano, lugaresPorPessoa } from '../../lib/mesas';
 
 export const prerender = false;
 
-const [rows, codigo, { plan }, prazo] = await Promise.all([listRsvps(), lerCodigo(), lerPlano(), lerPrazo()]);
+const [rows, { plan }, prazo] = await Promise.all([listRsvps(), lerPlano(), lerPrazo()]);
 const lugares = lugaresPorPessoa(plan);
 
 const DIA = 86_400_000;
@@ -19,8 +18,6 @@ const hoje = Date.now();
 const diasCasamento = Math.max(0, Math.ceil((Date.UTC(2027, 8, 5, 14, 15) - hoje) / DIA));
 
 const data = {
-  url: `${Astro.url.origin}/`,
-  code: codigo,
   ages: IDADES.map((i) => ({ id: i.id, label: i.label, short: i.curto })),
   adult: IDADE_ADULTO,
   deadline: { closed: prazoPassou(prazo, hoje), days: Math.ceil((prazo.ate - hoje) / DIA), text: textoPrazo(prazo), wedding: diasCasamento },
@@ -161,7 +158,7 @@ const json = JSON.stringify(data).replace(/</g, '\\u003c');
     const noDetail = withRestr.filter((p) => !p.what).length;
 
     /* ============ KPIs ============ */
-    $('dash-meta').textContent = `${pl(parties.length, 'resposta', 'respostas')} · ${DATA.code ? `código ${DATA.code}` : 'convite sem código'}`;
+    $('dash-meta').textContent = pl(parties.length, 'resposta', 'respostas');
     $('k-people').textContent = confirmed.length;
     $('k-people-note').textContent = confirmed.length
       ? [...byAge.filter((a) => a.n).map((a) => `${a.n} com ${a.short}`), ...(noAge ? [`${noAge} sem idade`] : [])].join(' · ')
@@ -186,15 +183,9 @@ const json = JSON.stringify(data).replace(/</g, '\\u003c');
     $('k-deadline-note').innerHTML = `Até ${esc(D.text)} · <a href="/dashboard/partilhar#prazo">mudar</a> · casamento em ${pl(D.wedding, 'dia', 'dias')}`;
 
     /* ============ Partilha ============ */
-    const copyRow = (label, value) =>
-      `<div class="copy-row"><input readonly value="${esc(value)}" aria-label="${esc(label)}"><button class="btn" type="button" data-copy="${esc(value)}">Copiar link</button></div>`;
-    let share = `<div class="share-head"><div><h2 id="share-h">Partilha</h2><p class="sub">Os convidados abrem o convite com <b>${DATA.code ? 'o link e o código impresso no convite' : 'o link do convite'}</b>.</p></div>
-      <a class="btn" href="/dashboard/partilhar">Gerir partilha</a></div><div class="share-body">`;
-    if (!DATA.code) share += `<p class="note-box alerta">Ainda sem código: o convite está aberto a quem tiver o link. Escolha o código que vai impresso no convite em "Gerir partilha".</p>`;
-    share += copyRow('Link do convite', DATA.url);
-    share += `<div class="send-row">${DATA.code ? `<span class="code-chip">${esc(DATA.code)}</span><button class="btn" type="button" data-copy="${esc(DATA.code)}">Copiar código</button>` : ''}
-      <a class="btn" href="/dashboard/partilhar#qr">Código QR</a></div></div>`;
-    $('partilha').innerHTML = share;
+    // Os convidados entram pelo QR code impresso no convite: não há link para copiar.
+    $('partilha').innerHTML = `<div class="share-head"><div><h2 id="share-h">Partilha</h2><p class="sub">Os convidados abrem o convite com <b>o QR code impresso no convite</b>.</p></div>
+      <a class="btn primary" href="/dashboard/partilhar#qr">Código QR</a></div>`;
     if (DATA.notice) $('notices').innerHTML = `<p class="notice">${esc(DATA.notice)}</p>`;
     else $('notices').remove();
 
@@ -423,17 +414,7 @@ const json = JSON.stringify(data).replace(/</g, '\\u003c');
       });
     }
 
-    /* ============ Copiar, confirmar ============ */
-    document.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-copy]');
-      if (!b) return;
-      try {
-        await navigator.clipboard.writeText(b.dataset.copy);
-        const t = b.textContent;
-        b.textContent = 'Copiado';
-        setTimeout(() => (b.textContent = t), 1500);
-      } catch (err) {}
-    });
+    /* ============ Confirmar antes de apagar ============ */
     document.addEventListener('submit', (e) => {
       const f = e.target.closest('form[data-confirm]');
       if (f && !confirm(f.dataset.confirm)) e.preventDefault();
