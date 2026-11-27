@@ -1,851 +1,1053 @@
 ---
-import Base from '../../layouts/Base.astro';
-import { computeStats, listRsvps } from '../../lib/db';
-import { RSVP_FECHA_EM, idadeCurta, idadeLabel, rsvpFechado } from '../../lib/rsvp';
+// Visão geral: a página do rsvpeventapp (apps/rsvp/src/views/dashboard.html), com as respostas deste casamento.
+// O servidor junta os dados em #dash-data; o script no fim da página desenha tudo (como lá).
+import Dashboard from '../../layouts/Dashboard.astro';
+import { listRsvps } from '../../lib/db';
+import { IDADES, IDADE_ADULTO, RSVP_FECHA_EM, idadeCurta, idadeLabel, rsvpFechado } from '../../lib/rsvp';
 import { lerCodigo } from '../../lib/acesso';
+import { eMesa, lerPlano, lugaresPorPessoa } from '../../lib/mesas';
 
 export const prerender = false;
 
-const [rows, codigo] = await Promise.all([listRsvps(), lerCodigo()]);
-const origem = Astro.url.origin;
-const msgCodigo = {
-  guardado: 'Código guardado.',
-  removido: 'Código removido: o convite está aberto a quem tiver o link.',
-  invalido: 'O código tem de ter entre 4 e 24 letras ou números.',
-}[Astro.url.searchParams.get('codigo') ?? ''];
-const s = computeStats(rows);
-const pct = (n: number) => (s.respostas ? Math.round((n / s.respostas) * 100) : 0);
+const [rows, codigo, { plan }] = await Promise.all([listRsvps(), lerCodigo(), lerPlano()]);
+const lugares = lugaresPorPessoa(plan);
 
 const DIA = 86_400_000;
 const hoje = Date.now();
-const diasPrazo = Math.ceil((Date.parse(RSVP_FECHA_EM) - hoje) / DIA);
-const fechado = rsvpFechado(hoje);
 // 15h15 em Lisboa (UTC+1 em setembro).
-const diasCasamento = Math.ceil((Date.UTC(2027, 8, 5, 14, 15) - hoje) / DIA);
+const diasCasamento = Math.max(0, Math.ceil((Date.UTC(2027, 8, 5, 14, 15) - hoje) / DIA));
 
-const maxDia = Math.max(1, ...s.porDia.map((d) => d.sim + d.nao));
-const fmtData = new Intl.DateTimeFormat('pt-PT', {
-  day: '2-digit',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/Lisbon',
-});
-const fmtDia = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: 'short', timeZone: 'UTC' });
-const apagado = Astro.url.searchParams.has('apagado');
-const r = s.restricoes;
-const respRestr = r.sim + r.nao;
-const pctI = (n: number) => (s.totalPessoas ? Math.round((n / s.totalPessoas) * 100) : 0);
-const pctR = (n: number) => (respRestr ? Math.round((n / respRestr) * 100) : 0);
+const data = {
+  url: `${Astro.url.origin}/`,
+  code: codigo,
+  ages: IDADES.map((i) => ({ id: i.id, label: i.label, short: i.curto })),
+  adult: IDADE_ADULTO,
+  deadline: { closed: rsvpFechado(hoje), days: Math.ceil((Date.parse(RSVP_FECHA_EM) - hoje) / DIA), wedding: diasCasamento },
+  seating: {
+    tables: plan.items.filter((i) => eMesa(i.kind)).length,
+    seated: Object.keys(plan.seats).length,
+  },
+  notice: Astro.url.searchParams.has('apagado') ? 'Resposta apagada.' : null,
+  // Uma "party" por resposta: quem respondeu e os acompanhantes. Quem não vai tem só o nome de quem respondeu.
+  parties: rows.map((r) => ({
+    id: r.id,
+    status: r.vai ? 'yes' : 'no',
+    at: r.criado_em,
+    changedAt: r.atualizado_em,
+    emailSent: r.email_enviado === 1,
+    people: (r.vai && r.pessoas.length ? r.pessoas : [{ ordem: 0, nome: r.nome, idade: null, restricao: null, restricao_qual: '' }]).map(
+      (p) => ({
+        name: p.nome,
+        age: r.vai ? p.idade : null,
+        ageLabel: r.vai && p.idade ? idadeLabel(p.idade) : null,
+        ageShort: r.vai && p.idade ? idadeCurta(p.idade) : null,
+        restr: r.vai ? p.restricao : null,
+        what: p.restricao_qual,
+        seat: lugares.get(`r:${r.id}:${p.ordem}`) ?? null,
+      }),
+    ),
+  })),
+};
+const json = JSON.stringify(data).replace(/</g, '\\u003c');
 ---
 
-<Base title="Dashboard · RSVP Aminah & Luís" noindex>
-  <div class="dash">
-    <header class="topo">
-      <div>
-        <p class="sobre">Aminah <span class="e">e</span> Luís · 05.09.2027</p>
-        <h1>Respostas ao RSVP</h1>
-      </div>
-      <div class="acoes">
-        <a class="btn" href="/dashboard/respostas.csv">Exportar CSV</a>
-        <form method="post" action="/dashboard/logout"><button class="btn btn--linha" type="submit">Sair</button></form>
-      </div>
-    </header>
+<Dashboard title="Visão geral · RSVP Aminah & Luís" aba="geral" h1="Visão geral" sub=" ">
+  <div class="acoes" slot="acoes">
+    <a class="btn primary" href="/dashboard/respostas.csv">Exportar CSV</a>
+  </div>
 
-    {apagado && <p class="aviso" role="status">Resposta apagada.</p>}
-    {msgCodigo && <p class="aviso" role="status">{msgCodigo}</p>}
+  <div id="notices" role="status"></div>
 
-    <section class="kpis" aria-label="Resumo">
-      <div class="kpi kpi--destaque">
-        <span class="kpi__n">{s.totalPessoas}</span>
-        <span class="kpi__l">pessoas confirmadas</span>
-        <span class="kpi__s">{s.vao} convidados + {s.acompanhantes} acompanhantes</span>
-      </div>
-      <div class="kpi">
-        <span class="kpi__n">{s.respostas}</span>
-        <span class="kpi__l">respostas</span>
-      </div>
-      <div class="kpi">
-        <span class="kpi__n">{s.vao}</span>
-        <span class="kpi__l">vão</span>
-        <span class="kpi__s">{pct(s.vao)}%</span>
-      </div>
-      <div class="kpi">
-        <span class="kpi__n">{s.naoVao}</span>
-        <span class="kpi__l">não vão</span>
-        <span class="kpi__s">{pct(s.naoVao)}%</span>
-      </div>
-      <div class="kpi">
-        <span class="kpi__n">{r.sim}</span>
-        <span class="kpi__l">com restrições alimentares</span>
-        <span class="kpi__s">de {s.totalPessoas} pessoas{r.semDetalhe > 0 && ` · ${r.semDetalhe} sem detalhe`}</span>
-      </div>
-      <div class="kpi">
-        <span class="kpi__n">{fechado ? '✓' : diasPrazo}</span>
-        <span class="kpi__l">{fechado ? 'RSVP encerrado' : 'dias até ao prazo'}</span>
-        <span class="kpi__s">15 jul 2027 · casamento em {Math.max(0, diasCasamento)} dias</span>
-      </div>
-    </section>
+  <section class="card" aria-labelledby="share-h" id="partilha"></section>
 
-    <section class="painel codigo-painel" id="codigo">
-      <h2>Código do convite</h2>
-      <div>
-        {
-          codigo ? (
-            <>
-              <p class="codigo">{codigo}</p>
-              <p class="mute pequeno">
-                Quem abrir o site (ex.: pelo QR code) tem de escrever este código. Define-o antes de imprimir e não o mudes
-                depois: o código antigo deixa de funcionar.
-              </p>
-            </>
-          ) : (
-            <p class="aviso aviso--alerta">
-              Ainda sem código: o convite está aberto a quem tiver o link. Escolhe o código que vai impresso no convite.
-            </p>
-          )
-        }
-      </div>
-      <div>
-        <form method="post" action="/api/admin/codigo" class="codigo-form">
-          <label class="sr-only" for="novo-codigo">{codigo ? 'Novo código' : 'Código'}</label>
-          <input
-            id="novo-codigo"
-            name="codigo"
-            type="text"
-            placeholder={codigo ? 'Novo código' : 'Ex.: SERRALHEIRA'}
-            minlength="4"
-            maxlength="24"
-            autocomplete="off"
-            required
-          />
-          <button
-            class="btn"
-            type="submit"
-            data-confirmar={codigo ? 'Mudar o código? Quem tem o convite impresso com o código antigo deixa de conseguir entrar.' : undefined}
-          >
-            {codigo ? 'Mudar' : 'Guardar'}
-          </button>
-        </form>
-        <p class="mute pequeno">Letras e números (4 a 24); maiúsculas, espaços e acentos não contam.</p>
-        {
-          codigo && (
-            <>
-              <p class="mute pequeno">
-                Link que já leva o código (para um QR que entra direto): <code>{`${origem}/?c=${codigo}`}</code>
-              </p>
-              <form method="post" action="/api/admin/codigo">
-                <input type="hidden" name="remover" value="1" />
-                <button class="link" type="submit" data-confirmar="Remover o código? O convite fica aberto a quem tiver o link.">
-                  Remover código
-                </button>
-              </form>
-            </>
-          )
-        }
-      </div>
-    </section>
-
-    <div class="grelha">
-      <section class="painel">
-        <h2>Presença</h2>
-        {
-          s.respostas === 0 ? (
-            <p class="vazio">Ainda sem respostas.</p>
-          ) : (
-            <>
-              <div class="barra" role="img" aria-label={`${s.vao} vão, ${s.naoVao} não vão`}>
-                <span class="barra__sim" style={`width:${pct(s.vao)}%`} />
-                <span class="barra__nao" style={`width:${pct(s.naoVao)}%`} />
-              </div>
-              <ul class="legenda">
-                <li>
-                  <i class="ponto ponto--sim" /> Vão <b>{s.vao}</b>
-                </li>
-                <li>
-                  <i class="ponto ponto--nao" /> Não vão <b>{s.naoVao}</b>
-                </li>
-              </ul>
-            </>
-          )
-        }
-
-        <h2>Idades</h2>
-        {
-          s.totalPessoas === 0 ? (
-            <p class="vazio">—</p>
-          ) : (
-            <>
-              <div class="barra" role="img" aria-label={s.idades.map((g) => `${g.n} ${idadeLabel(g.id)}`).join(', ')}>
-                {s.idades.map((g) => (
-                  <span class={`idade--${g.id ?? 'na'}`} style={`width:${pctI(g.n)}%`} />
-                ))}
-              </div>
-              <ul class="idades">
-                {s.idades.map((g) => (
-                  <li>
-                    <i class={`ponto idade--${g.id ?? 'na'}`} />
-                    <span>{idadeLabel(g.id)}</span>
-                    <b>{g.n}</b>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )
-        }
-
-        <h2>Respostas por dia</h2>
-        {
-          s.porDia.length === 0 ? (
-            <p class="vazio">—</p>
-          ) : (
-            <ol class="dias">
-              {s.porDia.slice(-21).map((d) => (
-                <li>
-                  <span class="dias__d">{fmtDia.format(new Date(d.dia))}</span>
-                  <span class="dias__barra">
-                    <span class="barra__sim" style={`width:${(d.sim / maxDia) * 100}%`} />
-                    <span class="barra__nao" style={`width:${(d.nao / maxDia) * 100}%`} />
-                  </span>
-                  <span class="dias__n">{d.sim + d.nao}</span>
-                </li>
-              ))}
-            </ol>
-          )
-        }
-      </section>
-
-      <section class="painel">
-        <h2>Restrições alimentares</h2>
-        {
-          respRestr === 0 ? (
-            <p class="vazio">Ainda sem respostas.</p>
-          ) : (
-            <>
-              <div class="barra" role="img" aria-label={`${r.sim} com restrições, ${r.nao} sem restrições`}>
-                <span class="barra__restr" style={`width:${pctR(r.sim)}%`} />
-                <span class="barra__semrestr" style={`width:${pctR(r.nao)}%`} />
-              </div>
-              <ul class="legenda">
-                <li>
-                  <i class="ponto ponto--restr" /> Com restrições <b>{r.sim}</b>
-                </li>
-                <li>
-                  <i class="ponto ponto--semrestr" /> Sem restrições <b>{r.nao}</b>
-                </li>
-                {r.semResposta > 0 && (
-                  <li>
-                    Sem resposta <b>{r.semResposta}</b>
-                  </li>
-                )}
-              </ul>
-              {r.lista.length > 0 && (
-                <ul class="restricoes">
-                  {r.lista.map((p) => (
-                    <li>
-                      <b>
-                        {p.nome}
-                        {p.de && <span class="de"> · acompanhante de {p.de}</span>}
-                      </b>
-                      <span class={p.qual ? '' : 'mute'}>{p.qual || 'Disse que sim, mas não especificou'}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )
-        }
-      </section>
+  <section class="kpis" aria-label="Resumo">
+    <div class="card kpi hero">
+      <div class="label">Pessoas confirmadas</div>
+      <div class="value" id="k-people"></div>
+      <div class="note" id="k-people-note"></div>
     </div>
+    <div class="card kpi">
+      <div class="label">Respostas recebidas</div>
+      <div class="value" id="k-replies"></div>
+      <div class="seg" id="k-seg" role="img"></div>
+      <div class="legend" id="k-legend"></div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Pessoas com restrições alimentares</div>
+      <div class="value" id="k-diet"></div>
+      <div class="note" id="k-diet-note"></div>
+    </div>
+    <div class="card kpi">
+      <div class="label" id="k-deadline-label">Dias até ao prazo</div>
+      <div class="value" id="k-deadline"></div>
+      <div class="note" id="k-deadline-note"></div>
+    </div>
+  </section>
 
-    <section class="painel">
-      <div class="tabela-topo">
-        <h2>Todas as respostas</h2>
-        <input type="search" id="filtro" placeholder="Procurar nome…" aria-label="Procurar por nome" />
+  <div class="grid-2">
+    <section class="card" aria-labelledby="ages-h">
+      <h2 id="ages-h">Pessoas por idade</h2>
+      <p class="sub">Só pessoas confirmadas.</p>
+      <div class="bars" id="ages"></div>
+      <div class="sub-head"><h3 id="days-h">Respostas por dia</h3><span id="days-note"></span></div>
+      <div class="bars" id="days"></div>
+    </section>
+
+    <section class="card" aria-labelledby="diet-h">
+      <h2 id="diet-h">Restrições alimentares</h2>
+      <p class="sub">Pessoas confirmadas.</p>
+      <div class="bars" id="diets"></div>
+      <div class="sub-head"><h3 id="allergy-h">Notas para a cozinha</h3><span id="allergy-count"></span></div>
+      <div class="allergy-scroll" id="allergy-scroll" role="region" aria-labelledby="allergy-h" tabindex="0">
+        <ul class="allergies" id="allergies"></ul>
       </div>
-      {
-        rows.length === 0 ? (
-          <p class="vazio">Quando alguém responder, aparece aqui.</p>
-        ) : (
-          <div class="tabela-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Nome</th>
-                  <th>Vai?</th>
-                  <th>Pessoas</th>
-                  <th>Acompanhantes</th>
-                  <th>Restrições</th>
-                  <th>Data</th>
-                  <th>
-                    <span class="sr-only">Ações</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const acomp = row.pessoas.slice(1);
-                  const restr = row.pessoas.filter((p) => p.restricao === 1);
-                  return (
-                  <tr data-nome={row.pessoas.map((p) => p.nome).concat(row.nome).join(' ').toLowerCase()}>
-                    <td data-l="Nome">
-                      <b>{row.nome}</b>
-                    </td>
-                    <td data-l="Vai?">
-                      <span class={`tag ${row.vai ? 'tag--sim' : 'tag--nao'}`}>{row.vai ? 'Sim' : 'Não'}</span>
-                    </td>
-                    <td data-l="Pessoas" class={row.vai ? 'num' : 'num mute'}>
-                      {row.vai ? 1 + row.acompanhantes : '—'}
-                    </td>
-                    <td data-l="Acompanhantes" class={acomp.length ? '' : 'mute'}>
-                      {acomp.length ? (
-                        <ul class="lista-acomp">
-                          {acomp.map((p) => (
-                            <li>
-                              {p.nome} <span class={`tag-idade idade-t--${p.idade ?? 'na'}`}>{idadeCurta(p.idade)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td data-l="Restrições" class={restr.length ? '' : 'mute'}>
-                      {!row.vai
-                        ? '—'
-                        : restr.length === 0
-                          ? 'Nenhuma'
-                          : (
-                              <ul class="lista-restr">
-                                {restr.map((p) => (
-                                  <li>
-                                    <b>{p.nome}:</b> {p.restricao_qual || 'sim, sem detalhe'}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                    </td>
-                    <td data-l="Data" class="mute">
-                      {fmtData.format(new Date(row.criado_em))}
-                      {row.atualizado_em && (
-                        <span class="alterada" title={`Alterada a ${fmtData.format(new Date(row.atualizado_em))}`}>
-                          alterada
-                        </span>
-                      )}
-                      {!row.email_enviado && <span class="sem-email" title="O email desta resposta não foi enviado">sem email</span>}
-                    </td>
-                    <td>
-                      <form
-                        method="post"
-                        action="/api/admin/apagar"
-                        class="apagar"
-                        data-nome={row.nome}
-                      >
-                        <input type="hidden" name="id" value={row.id} />
-                        <button type="submit" class="link">Apagar</button>
-                      </form>
-                    </td>
-                  </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )
-      }
     </section>
   </div>
-</Base>
 
-<script>
-  const filtro = document.querySelector<HTMLInputElement>('#filtro');
-  filtro?.addEventListener('input', () => {
-    const q = filtro.value.trim().toLowerCase();
-    document.querySelectorAll<HTMLTableRowElement>('tbody tr').forEach((tr) => {
-      tr.hidden = !!q && !(tr.dataset.nome ?? '').includes(q);
+  <section class="card" aria-labelledby="guests-h" id="convidados">
+    <h2 id="guests-h">Lista de convidados</h2>
+    <p class="sub">Uma linha por pessoa. Os acompanhantes aparecem por baixo de quem respondeu: "+3" mostra-os ou esconde-os.</p>
+    <p class="fresh-note" id="fresh-note" role="status" hidden></p>
+    <div class="filters">
+      <div class="seg-ctl" role="group" aria-label="Filtrar por resposta" id="filter"></div>
+      <input class="search" type="search" id="q" placeholder="Procurar nome" aria-label="Procurar nome" />
+      <button class="remind" type="button" id="fold" hidden></button>
+      <span class="count" id="count" role="status"></span>
+    </div>
+    <div class="table-wrap">
+      <table class="guests" id="guests">
+        <thead>
+          <tr>
+            <th scope="col">Nome</th>
+            <th scope="col">Resposta</th>
+            <th scope="col">Idade</th>
+            <th scope="col">Restrições</th>
+            <th scope="col">Mesa</th>
+            <th scope="col"><span class="sr">Ações</span></th>
+          </tr>
+        </thead>
+      </table>
+    </div>
+  </section>
+
+  <section class="card wish" aria-labelledby="seats-h" id="mesas">
+    <div><h2 id="seats-h">Mesas e lugares</h2><p class="sub" id="seats-sub"></p></div>
+    <a class="btn" id="seats-go" href="/dashboard/mesas"></a>
+  </section>
+
+  <div class="tip" id="tip" role="tooltip"></div>
+  <script type="application/json" id="dash-data" set:html={json} />
+</Dashboard>
+
+<script is:inline>
+  (() => {
+    const DATA = JSON.parse(document.getElementById('dash-data').textContent);
+    const parties = DATA.parties;
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const day = (iso) => new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', timeZone: 'Europe/Lisbon' });
+    const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+    /* ============ Contas ============ */
+    const yes = parties.filter((p) => p.status === 'yes');
+    const confirmed = yes.flatMap((p) => p.people.map((person, i) => ({ ...person, head: p.people[0].name, companion: i > 0 })));
+    const counts = { yes: yes.length, no: parties.length - yes.length };
+    const byAge = DATA.ages.map((a) => ({ ...a, n: confirmed.filter((p) => p.age === a.id).length }));
+    const noAge = confirmed.length - byAge.reduce((s, a) => s + a.n, 0);
+    const withRestr = confirmed.filter((p) => p.restr === 1);
+    const noRestr = confirmed.filter((p) => p.restr === 0).length;
+    const unknownRestr = confirmed.length - withRestr.length - noRestr;
+    const noDetail = withRestr.filter((p) => !p.what).length;
+
+    /* ============ KPIs ============ */
+    $('dash-meta').textContent = `${pl(parties.length, 'resposta', 'respostas')} · ${DATA.code ? `código ${DATA.code}` : 'convite sem código'}`;
+    $('k-people').textContent = confirmed.length;
+    $('k-people-note').textContent = confirmed.length
+      ? [...byAge.filter((a) => a.n).map((a) => `${a.n} com ${a.short}`), ...(noAge ? [`${noAge} sem idade`] : [])].join(' · ')
+      : 'Ainda ninguém confirmou.';
+    $('k-replies').textContent = parties.length;
+    const segParts = [['yes', 'Vêm', 'var(--sim)'], ['no', 'Não vêm', 'var(--nao)']];
+    const total = parties.length;
+    $('k-seg').innerHTML = total
+      ? segParts.map(([k, l, c]) => `<span style="flex:${counts[k]};background:${c}" data-tip="${l}: ${counts[k]} (${Math.round((counts[k] / total) * 100)}%)"></span>`).join('')
+      : `<span style="flex:1;background:var(--soft)"></span>`;
+    $('k-seg').setAttribute('aria-label', segParts.map(([k, l]) => `${l}: ${counts[k]}`).join(', '));
+    $('k-legend').innerHTML = segParts.map(([k, l, c]) => `<span><i style="background:${c}"></i>${l} ${counts[k]}</span>`).join('');
+    $('k-diet').textContent = withRestr.length;
+    $('k-diet-note').textContent = confirmed.length
+      ? `${Math.round((withRestr.length / confirmed.length) * 100)}% dos confirmados${noDetail ? ` · ${noDetail} sem detalhe` : ''}`
+      : '—';
+    const D = DATA.deadline;
+    if (D.closed) {
+      $('k-deadline-label').textContent = 'Confirmações';
+      $('k-deadline').textContent = 'Encerradas';
+    } else $('k-deadline').textContent = D.days;
+    $('k-deadline-note').textContent = `Prazo a 15 jul 2027 · casamento em ${pl(D.wedding, 'dia', 'dias')}`;
+
+    /* ============ Partilha ============ */
+    const copyRow = (label, value) =>
+      `<div class="copy-row"><input readonly value="${esc(value)}" aria-label="${esc(label)}"><button class="btn" type="button" data-copy="${esc(value)}">Copiar link</button></div>`;
+    let share = `<div class="share-head"><div><h2 id="share-h">Partilha</h2><p class="sub">Os convidados abrem o convite com <b>${DATA.code ? 'o link e o código impresso no convite' : 'o link do convite'}</b>.</p></div>
+      <a class="btn" href="/dashboard/partilhar">Gerir partilha</a></div><div class="share-body">`;
+    if (!DATA.code) share += `<p class="note-box alerta">Ainda sem código: o convite está aberto a quem tiver o link. Escolha o código que vai impresso no convite em "Gerir partilha".</p>`;
+    share += copyRow('Link do convite', DATA.url);
+    share += `<div class="send-row">${DATA.code ? `<span class="code-chip">${esc(DATA.code)}</span><button class="btn" type="button" data-copy="${esc(DATA.code)}">Copiar código</button>` : ''}
+      <a class="btn" href="/dashboard/partilhar#qr">Código QR</a></div></div>`;
+    $('partilha').innerHTML = share;
+    if (DATA.notice) $('notices').innerHTML = `<p class="notice">${esc(DATA.notice)}</p>`;
+    else $('notices').remove();
+
+    /* ============ Barras ============ */
+    function bars(el, rows, total, unit) {
+      const max = Math.max(...rows.map((r) => r.n), 1);
+      el.innerHTML = rows
+        .map((r) => {
+          const pct = total ? Math.round((r.n / total) * 100) : 0;
+          return `<div class="bar-row" tabindex="0" data-tip="${esc(r.label)}: ${r.n} ${unit} (${pct}%)" aria-label="${esc(r.label)}: ${r.n} ${unit}, ${pct}%">
+            <span class="nm">${esc(r.label)}</span>
+            <span class="track"><b style="width:${r.n ? Math.max((r.n / max) * 100, 2) : 0}%${r.color ? `;background:${r.color}` : ''}"></b></span>
+            <span class="fig">${r.n}<small>${pct}%</small></span>
+          </div>`;
+        })
+        .join('');
+    }
+    bars($('ages'), [...byAge, ...(noAge ? [{ label: 'Sem idade indicada', n: noAge, color: 'var(--neutro)' }] : [])], confirmed.length, 'pessoas');
+    bars(
+      $('diets'),
+      [
+        { label: 'Com restrições', n: withRestr.length, color: 'var(--alerta)' },
+        { label: 'Sem restrições', n: noRestr, color: 'var(--salva)' },
+        ...(unknownRestr ? [{ label: 'Sem resposta', n: unknownRestr, color: 'var(--neutro)' }] : []),
+      ],
+      confirmed.length,
+      'pessoas',
+    );
+
+    // Respostas por dia (as últimas 21 datas): vêm e não vêm na mesma barra.
+    const byDay = new Map();
+    for (const p of parties) {
+      const d = p.at.slice(0, 10), v = byDay.get(d) || { yes: 0, no: 0 };
+      v[p.status]++;
+      byDay.set(d, v);
+    }
+    const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-21);
+    const maxDay = Math.max(1, ...days.map(([, v]) => v.yes + v.no));
+    $('days-note').textContent = days.length ? `${pl(days.length, 'dia', 'dias')} com respostas` : '';
+    $('days').innerHTML = days.length
+      ? days
+          .map(([d, v]) => {
+            const label = new Date(d + 'T12:00:00Z').toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' });
+            return `<div class="bar-row" tabindex="0" data-tip="${label}: ${v.yes} vêm, ${v.no} não vêm">
+              <span class="nm">${label}</span>
+              <span class="track split"><b style="width:${(v.yes / maxDay) * 100}%"></b><b class="no" style="width:${(v.no / maxDay) * 100}%"></b></span>
+              <span class="fig">${v.yes + v.no}</span></div>`;
+          })
+          .join('')
+      : `<p class="empty">—</p>`;
+
+    /* ============ Notas para a cozinha ============ */
+    const alertIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>`;
+    $('allergies').innerHTML = withRestr.length
+      ? withRestr
+          .map((p) => {
+            const extra = [p.age && p.age !== DATA.adult ? p.ageLabel : '', p.companion ? `acompanhante de ${p.head}` : ''].filter(Boolean);
+            return `<li>${alertIcon}<div><div class="who">${esc(p.name)}</div><div class="what">${p.what ? esc(p.what) : '<i>Disse que sim, mas não especificou</i>'}${extra.length ? ` · ${esc(extra.join(' · '))}` : ''}</div></div></li>`;
+          })
+          .join('')
+      : `<li><div></div><div class="what">Nenhuma restrição indicada.</div></li>`;
+    $('allergy-count').textContent = withRestr.length > 4 ? `${withRestr.length} pessoas · deslize para ver todas` : pl(withRestr.length, 'pessoa', 'pessoas');
+
+    // Mostra 4 linhas e o resto desliza, com o fundo esbatido enquanto há mais.
+    const aScroll = $('allergy-scroll');
+    const markEnd = () => aScroll.classList.toggle('end', aScroll.scrollTop + aScroll.clientHeight >= aScroll.scrollHeight - 2);
+    function fitAllergies() {
+      const items = aScroll.querySelectorAll('li');
+      if (items.length <= 4) {
+        aScroll.style.maxHeight = '';
+        aScroll.classList.remove('more');
+        aScroll.removeAttribute('tabindex');
+        return;
+      }
+      aScroll.style.maxHeight = items[3].getBoundingClientRect().bottom - items[0].getBoundingClientRect().top + 1 + 'px';
+      aScroll.classList.add('more');
+      markEnd();
+    }
+    aScroll.addEventListener('scroll', markEnd);
+    addEventListener('resize', fitAllergies);
+    document.fonts.ready.then(fitAllergies);
+    fitAllergies();
+
+    /* ============ Lista de convidados ============ */
+    const STATUS = { yes: ['Vem', 'var(--sim)'], no: ['Não vem', 'var(--nao)'] };
+    let filter = 'all', query = '';
+    const FILTERS = [['all', 'Todos'], ['yes', 'Vêm'], ['no', 'Não vêm']];
+    $('filter').innerHTML = FILTERS.map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${k === filter}">${l}</button>`).join('');
+    $('filter').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-f]');
+      if (!b) return;
+      filter = b.dataset.f;
+      renderRows();
     });
-  });
-  // Confirmação antes de mudar ou remover o código.
-  document.querySelectorAll<HTMLElement>('[data-confirmar]').forEach((b) =>
-    b.closest('form')!.addEventListener('submit', (e) => {
-      if (!confirm(b.dataset.confirmar!)) e.preventDefault();
-    }),
-  );
-  document.querySelectorAll<HTMLFormElement>('form.apagar').forEach((f) =>
-    f.addEventListener('submit', (e) => {
-      if (!confirm(`Apagar a resposta de ${f.dataset.nome}? Não dá para desfazer.`)) e.preventDefault();
-    }),
-  );
+    $('q').addEventListener('input', (e) => {
+      query = e.target.value.trim().toLowerCase();
+      renderRows();
+    });
+
+    // O que chegou desde a última visita (neste browser): "Nova" ou "Alterada". As marcas ficam enquanto o separador estiver aberto.
+    const SEEN = 'aminah-dash-visto';
+    let since = null;
+    try {
+      since = sessionStorage.getItem(SEEN) || localStorage.getItem(SEEN);
+      if (since) sessionStorage.setItem(SEEN, since);
+      localStorage.setItem(SEEN, new Date().toISOString());
+    } catch (e) {}
+    const isNew = (p) => !!(since && p.at && p.at > since);
+    const isChanged = (p) => !!(since && p.changedAt && p.changedAt > since && !isNew(p));
+    const freshCount = parties.filter((p) => isNew(p) || isChanged(p)).length;
+    if (freshCount) {
+      const note = $('fresh-note');
+      note.innerHTML = `<span><b>${freshCount}</b> ${freshCount === 1 ? 'resposta nova ou alterada' : 'respostas novas ou alteradas'} desde a última visita (${esc(day(since))}).</span><button type="button" data-show-new>Ver só essas</button>`;
+      note.hidden = false;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.f = 'new';
+      b.setAttribute('aria-pressed', 'false');
+      b.textContent = 'Novas';
+      $('filter').append(b);
+    }
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-show-new]')) return;
+      filter = 'new';
+      renderRows();
+    });
+
+    // Os acompanhantes dobram por baixo de quem respondeu. Famílias pequenas começam abertas; grandes, fechadas.
+    const FOLD_OVER = 6;
+    const open = new Set(parties.map((p, i) => (p.people.length > 1 && p.people.length <= FOLD_OVER ? i : -1)).filter((i) => i >= 0));
+    const foldable = parties.map((p, i) => (p.people.length > 1 ? i : -1)).filter((i) => i >= 0);
+    const fold = $('fold');
+    const syncFold = () => {
+      if (!foldable.length) return;
+      fold.hidden = false;
+      fold.textContent = foldable.every((i) => open.has(i)) ? 'Esconder acompanhantes' : 'Mostrar acompanhantes';
+    };
+    fold.addEventListener('click', () => {
+      const all = foldable.every((i) => open.has(i));
+      foldable.forEach((i) => (all ? open.delete(i) : open.add(i)));
+      renderRows();
+    });
+    $('guests').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-toggle]');
+      if (!b) return;
+      const i = Number(b.dataset.toggle);
+      open.has(i) ? open.delete(i) : open.add(i);
+      renderRows();
+    });
+
+    const restrCell = (p, person) => {
+      if (p.status !== 'yes') return `<td class="c-diet none"></td>`;
+      if (person.restr === 1) return `<td class="c-diet" data-label="Restrições"><span class="tag alert">${person.what ? esc(person.what) : 'Sim, sem detalhe'}</span></td>`;
+      if (person.restr === 0) return `<td class="c-diet none">Nenhuma</td>`;
+      return `<td class="c-diet none">Sem resposta</td>`;
+    };
+
+    function renderRows() {
+      $('filter').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === filter)));
+      let html = '', shownParties = 0, shownPeople = 0;
+      parties.forEach((p, idx) => {
+        if (filter === 'new' ? !(isNew(p) || isChanged(p)) : filter !== 'all' && p.status !== filter) return;
+        if (query && !p.people.some((x) => x.name.toLowerCase().includes(query))) return;
+        shownParties++;
+        shownPeople += p.status === 'yes' ? p.people.length : 0;
+        const [sl, sc] = STATUS[p.status];
+        // Uma pesquisa que encontra um acompanhante abre a família, esteja ela dobrada ou não.
+        const shown = open.has(idx) || (query && p.people.slice(1).some((x) => x.name.toLowerCase().includes(query)));
+        const mark = isNew(p) ? `<span class="tag fresh">Nova</span>` : isChanged(p) ? `<span class="tag fresh">Alterada</span>` : '';
+        const when = `<span class="when">${p.changedAt ? 'alterada a ' : ''}${esc(day(p.changedAt || p.at))}${p.emailSent ? '' : ' · <span title="O email desta resposta não foi enviado">sem email</span>'}</span>`;
+        html += `<tbody>`;
+        p.people.forEach((person, i) => {
+          if (i > 0 && !shown) return;
+          const more =
+            i === 0 && p.people.length > 1
+              ? `<button type="button" class="tag more" data-toggle="${idx}" aria-expanded="${shown ? 'true' : 'false'}" aria-label="${shown ? 'Esconder' : 'Mostrar'} os ${p.people.length - 1} acompanhantes de ${esc(person.name)}">+${p.people.length - 1}</button>`
+              : '';
+          html += `<tr class="${i === 0 ? 'party' : 'companion'}">
+            <td class="c-name">${esc(person.name)}${more}${i === 0 ? mark : ''}</td>
+            <td class="c-status">${i === 0 ? `<span class="pill"><i style="background:${sc}"></i>${sl}</span>${when}` : ''}</td>
+            ${person.ageLabel ? `<td class="c-age" data-label="Idade" title="${esc(person.ageLabel)}">${esc(person.ageShort)}</td>` : `<td class="c-age none">—</td>`}
+            ${restrCell(p, person)}
+            ${person.seat ? `<td class="c-seat" data-label="Mesa">${esc(person.seat)}</td>` : `<td class="c-seat none">${p.status === 'yes' ? 'Sem lugar' : ''}</td>`}
+            <td class="c-acts">${i === 0 ? `<form method="post" action="/api/admin/apagar" data-confirm="Apagar a resposta de ${esc(person.name)}? Não dá para desfazer."><input type="hidden" name="id" value="${p.id}"><button class="remind danger" type="submit">Apagar</button></form>` : ''}</td>
+          </tr>`;
+        });
+        html += `</tbody>`;
+      });
+      const table = $('guests');
+      table.querySelectorAll('tbody').forEach((b) => b.remove());
+      table.insertAdjacentHTML(
+        'beforeend',
+        html || `<tbody><tr><td colspan="6" class="empty">${parties.length ? 'Nenhum resultado.' : 'Ainda não há respostas. Quando alguém responder, aparece aqui.'}</td></tr></tbody>`,
+      );
+      $('count').textContent = `${pl(shownParties, 'resposta', 'respostas')} · ${pl(shownPeople, 'pessoa confirmada', 'pessoas confirmadas')}`;
+      syncFold();
+    }
+    renderRows();
+
+    /* ============ Mesas ============ */
+    const SEAT = DATA.seating;
+    $('seats-sub').textContent = SEAT.tables
+      ? `${pl(SEAT.tables, 'mesa', 'mesas')} · ${SEAT.seated} de ${confirmed.length} ${confirmed.length === 1 ? 'pessoa' : 'pessoas'} com lugar.`
+      : 'Desenhe a sala, ponha as mesas e arraste os convidados para os lugares.';
+    $('seats-go').textContent = SEAT.tables ? 'Abrir o plano' : 'Criar o plano';
+
+    if (location.hash.length > 1) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+
+    /* Os números contam até ao valor ao chegar (não com movimento reduzido). */
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.querySelectorAll('.kpi .value').forEach((el, i) => {
+        const node = el.firstChild;
+        if (!node || node.nodeType !== 3) return;
+        const m = node.textContent.match(/^([^\d]*)(\d[\d.\s]*\d|\d)(.*)$/);
+        if (!m) return;
+        const target = Number(m[2].replace(/[.\s]/g, ''));
+        if (!target) return;
+        const start = performance.now() + 150 + i * 60, dur = 900;
+        const tick = (t) => {
+          const p = Math.min(1, Math.max(0, (t - start) / dur)), eased = 1 - Math.pow(1 - p, 3);
+          node.textContent = m[1] + Math.round(target * eased).toLocaleString('pt-PT') + m[3];
+          if (p < 1) requestAnimationFrame(tick);
+        };
+        node.textContent = m[1] + '0' + m[3];
+        requestAnimationFrame(tick);
+      });
+    }
+
+    /* ============ Copiar, confirmar ============ */
+    document.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-copy]');
+      if (!b) return;
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy);
+        const t = b.textContent;
+        b.textContent = 'Copiado';
+        setTimeout(() => (b.textContent = t), 1500);
+      } catch (err) {}
+    });
+    document.addEventListener('submit', (e) => {
+      const f = e.target.closest('form[data-confirm]');
+      if (f && !confirm(f.dataset.confirm)) e.preventDefault();
+    });
+
+    /* ============ Dica ao passar o rato ou focar ============ */
+    const tip = $('tip');
+    const show = (el, x, y) => {
+      tip.textContent = el.dataset.tip;
+      tip.classList.add('on');
+      const w = tip.offsetWidth;
+      tip.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + 'px';
+      tip.style.top = y - 40 + 'px';
+    };
+    const hide = () => tip.classList.remove('on');
+    document.addEventListener('pointermove', (e) => {
+      const el = e.target.closest('[data-tip]');
+      el ? show(el, e.clientX, e.clientY) : hide();
+    });
+    document.addEventListener('focusin', (e) => {
+      const el = e.target.closest('[data-tip]');
+      if (!el) return hide();
+      const r = el.getBoundingClientRect();
+      show(el, r.left + r.width / 2, r.top);
+    });
+    document.addEventListener('focusout', hide);
+    document.addEventListener('scroll', hide, true);
+  })();
 </script>
 
-<style>
-  :global(body) {
-    background: #f6efe3;
-  }
-  .dash {
-    max-width: 1180px;
-    margin: 0 auto;
-    padding: 28px 16px 64px;
-    color: var(--verde);
-  }
-  .topo {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
+<style is:global>
+  .grid-2 {
+    display: grid;
     gap: 16px;
-    flex-wrap: wrap;
-    margin-bottom: 24px;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   }
-  .sobre {
-    margin: 0;
-    font-family: var(--f-caps);
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    font-size: 0.85rem;
-    color: var(--oliva);
-  }
-  .e {
-    font-family: var(--f-script);
-    text-transform: none;
-    font-size: 1.4em;
-  }
-  h1 {
-    font-family: var(--f-titulo);
-    font-weight: 400;
-    text-transform: uppercase;
-    font-size: clamp(2.2rem, 6vw, 3.4rem);
-    line-height: 1.05;
-    margin: 4px 0 0;
-  }
-  h2 {
-    font-family: var(--f-caps);
-    font-weight: 400;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-size: 0.95rem;
-    margin: 0 0 14px;
-  }
-  .acoes {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .acoes form {
+  .empty {
+    color: var(--faint);
     margin: 0;
   }
-  .btn {
-    display: inline-block;
-    font-family: var(--f-caps);
-    font-size: 0.95rem;
-    padding: 10px 18px;
-    border-radius: 999px;
-    border: 1px solid var(--verde);
-    background: var(--verde);
-    color: var(--bege);
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .btn--linha {
-    background: transparent;
-    color: var(--verde);
-  }
-  .aviso {
-    background: var(--azul);
-    padding: 10px 14px;
-    border-radius: 8px;
-  }
+
+  /* KPIs */
   .kpis {
     display: grid;
-    grid-template-columns: 1.6fr repeat(5, 1fr);
-    gap: 12px;
-    margin-bottom: 16px;
+    gap: 16px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  .kpi {
-    background: #fff;
-    border-radius: 12px;
-    padding: 16px 18px;
-    display: grid;
-    align-content: start;
-    gap: 2px;
+  @media (max-width: 900px) {
+    .kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
-  .kpi--destaque {
-    background: var(--verde);
-    color: var(--bege);
+  @media (max-width: 480px) {
+    .kpis {
+      grid-template-columns: 1fr;
+    }
   }
-  .kpi__n {
+  .kpi .label {
+    font-family: var(--f-caps);
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .kpi .value {
     font-family: var(--f-titulo);
     font-variation-settings: 'opsz' 100;
-    font-size: 3rem;
-    line-height: 1;
+    font-size: 2.7rem;
+    line-height: 1.1;
+    margin: 6px 0 4px;
     font-variant-numeric: lining-nums tabular-nums;
+    color: var(--verde);
   }
-  .kpi__l {
-    font-family: var(--f-caps);
-    font-size: 0.95rem;
+  .kpi.hero {
+    background: var(--verde);
+    border-color: var(--verde);
   }
-  .kpi__s {
-    font-size: 0.82rem;
-    opacity: 0.75;
+  .kpi.hero .label,
+  .kpi.hero .value,
+  .kpi.hero .note {
+    color: var(--bege);
   }
-  .grelha {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-    margin-bottom: 16px;
+  .kpi.hero .value {
+    font-size: 3.4rem;
   }
-  .painel {
-    background: #fff;
-    border-radius: 12px;
-    padding: 20px;
-    min-width: 0;
+  .kpi .note {
+    font-size: 0.85rem;
+    color: var(--faint);
   }
-  .painel h2:not(:first-child) {
-    margin-top: 28px;
+  .kpi.hero .note {
+    opacity: 0.8;
   }
-  .vazio {
-    color: var(--oliva);
-    margin: 0;
-  }
-  .barra,
-  .dias__barra {
+  .seg {
     display: flex;
     height: 14px;
-    border-radius: 999px;
+    border-radius: 4px;
     overflow: hidden;
-    background: #eee;
     gap: 2px;
+    margin: 12px 0 8px;
   }
-  .barra__sim {
-    background: var(--verde);
+  .seg span {
+    display: block;
+    height: 100%;
+    min-width: 4px;
   }
-  .barra__nao {
-    background: #c9a27a;
-  }
-  .legenda {
-    list-style: none;
-    padding: 0;
-    margin: 10px 0 0;
+  .legend {
     display: flex;
-    gap: 18px;
-    font-size: 0.95rem;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 0.85rem;
+    color: var(--muted);
   }
-  .ponto {
+  .legend i {
     display: inline-block;
     width: 10px;
     height: 10px;
-    border-radius: 50%;
-    margin-right: 4px;
+    border-radius: 2px;
+    margin-right: 6px;
+    vertical-align: -1px;
   }
-  .ponto--sim {
-    background: var(--verde);
-  }
-  .ponto--nao {
-    background: #c9a27a;
-  }
-  .barra__restr,
-  .ponto--restr {
-    background: #b5763a;
-  }
-  .barra__semrestr,
-  .ponto--semrestr {
-    background: var(--salva);
-  }
-  .restricoes {
-    margin-top: 16px !important;
-  }
-  .de {
-    font-weight: 400;
-    color: var(--oliva);
-    font-size: 0.88em;
-  }
-  .idade--10mais {
-    background: var(--verde);
-  }
-  .idade--5a9 {
-    background: #8fb8c9;
-  }
-  .idade--ate4 {
-    background: #e2b86f;
-  }
-  .idade--na {
-    background: #ddd;
-  }
-  .idades {
-    list-style: none;
-    padding: 0;
-    margin: 10px 0 0;
+
+  /* Barras: nome | barra | número, com as barras todas a começar e acabar no mesmo sítio (subgrid). */
+  .bars {
     display: grid;
-    gap: 4px;
-    font-size: 0.95rem;
+    grid-template-columns: minmax(96px, max-content) minmax(80px, 1fr) max-content;
+    column-gap: 16px;
+    row-gap: 12px;
   }
-  .idades li {
+  .bar-row {
     display: grid;
-    grid-template-columns: 14px 1fr auto;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
+    font-size: 0.92rem;
   }
-  .idades b {
-    font-variant-numeric: tabular-nums;
+  @supports not (grid-template-columns: subgrid) {
+    .bar-row {
+      grid-template-columns: minmax(110px, 1.1fr) 2fr 7ch;
+      column-gap: 12px;
+    }
   }
-  .lista-acomp {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 3px;
-  }
-  .tag-idade {
-    display: inline-block;
-    font-size: 0.75rem;
-    padding: 0 7px;
-    border-radius: 999px;
-    white-space: nowrap;
-    background: #e7efe4;
-    color: var(--verde);
-  }
-  .idade-t--5a9 {
-    background: #dcebf1;
-    color: #2f5868;
-  }
-  .idade-t--ate4 {
-    background: #f6e6c7;
-    color: #7a5413;
-  }
-  .lista-restr {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 2px;
-  }
-  .num {
-    font-variant-numeric: tabular-nums;
-  }
-  .dias {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    gap: 6px;
-  }
-  .dias li {
-    display: grid;
-    grid-template-columns: 64px 1fr 28px;
-    align-items: center;
-    gap: 10px;
-    font-size: 0.85rem;
-  }
-  .dias__barra {
-    background: transparent;
-    height: 10px;
-  }
-  .dias__barra span:first-child {
-    border-radius: 999px 0 0 999px;
-  }
-  .dias__barra span:last-child {
-    border-radius: 0 999px 999px 0;
-  }
-  .dias__n {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  .restricoes {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    gap: 10px;
-  }
-  .restricoes li {
-    display: grid;
-    gap: 2px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid #eee5d6;
-  }
-  .tabela-topo {
+  .bar-row .fig {
     display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .bar-row .fig small {
+    color: var(--faint);
+    font-size: 0.78rem;
+    min-width: 4ch;
+    text-align: right;
+  }
+  .track {
+    height: 10px;
+    background: var(--soft);
+    border-radius: 0 4px 4px 0;
+    position: relative;
+  }
+  .track b {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    background: var(--sim);
+    border-radius: 0 4px 4px 0;
+  }
+  .track.split {
+    display: flex;
+    gap: 2px;
+    background: transparent;
+  }
+  .track.split b {
+    position: static;
+    border-radius: 0;
+  }
+  .track.split b.no {
+    background: var(--nao);
+    border-radius: 0 4px 4px 0;
+  }
+  .bar-row:hover .track b,
+  .bar-row:focus-visible .track b {
+    filter: brightness(1.1);
+  }
+  @media (max-width: 480px) {
+    .bars {
+      grid-template-columns: 1fr max-content;
+    }
+    .bar-row {
+      row-gap: 6px;
+    }
+    .bar-row .track {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+  .sub-head {
+    display: flex;
+    align-items: baseline;
     justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 8px;
+    gap: 8px;
+    margin: 26px 0 12px;
   }
-  .tabela-topo h2 {
+  .sub-head span {
+    font-size: 0.85rem;
+    color: var(--faint);
+  }
+
+  /* Notas para a cozinha */
+  .allergies {
+    list-style: none;
     margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
   }
-  #filtro {
-    font: inherit;
-    padding: 8px 12px;
-    border: 1px solid #d9cfbd;
+  .allergy-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-right: 4px;
+  }
+  .allergy-scroll.more {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  }
+  .allergy-scroll.more.end {
+    mask-image: none;
+  }
+  .allergies li {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px;
+    align-items: start;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .allergies svg {
+    color: var(--alerta);
+    margin-top: 2px;
+  }
+  .allergies .who {
+    font-weight: 600;
+  }
+  .allergies .what {
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  /* Partilha */
+  .share-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: start;
+    justify-content: space-between;
+  }
+  .share-head .sub {
+    margin-bottom: 0;
+  }
+  .share-head .sub b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .share-body {
+    display: grid;
+    gap: 14px;
+    margin-top: 14px;
+  }
+  .send-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    align-items: center;
+  }
+
+  /* Lista de convidados */
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .seg-ctl {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--line);
     border-radius: 999px;
-    min-width: 0;
-    width: min(100%, 260px);
+    padding: 3px;
+    background: var(--panel);
   }
-  .tabela-wrap {
+  .seg-ctl button {
+    min-height: 36px;
+    padding: 0 14px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+  .seg-ctl button[aria-pressed='true'] {
+    background: var(--verde);
+    color: var(--on-accent);
+  }
+  .search {
+    min-height: 42px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    flex: 1 1 200px;
+    max-width: 320px;
+  }
+  .table-wrap {
     overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
   }
-  table {
+  table.guests {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.95rem;
+    font-size: 0.92rem;
+    min-width: 760px;
   }
-  th {
+  .guests th {
+    position: sticky;
+    top: 0;
+    background: var(--panel);
     text-align: left;
     font-family: var(--f-caps);
     font-weight: 400;
-    font-size: 0.85rem;
-    color: var(--oliva);
-    padding: 10px 8px;
-    border-bottom: 1px solid #eee5d6;
+    font-size: 0.82rem;
+    color: var(--faint);
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    z-index: 1;
   }
-  td {
-    padding: 12px 8px;
-    border-bottom: 1px solid #f1ebe0;
+  .guests td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--soft);
     vertical-align: top;
   }
-  .mute {
-    color: #8a8670;
+  .guests tr.party td {
+    border-top: 1px solid var(--line);
+  }
+  .guests tbody:first-of-type tr.party td {
+    border-top: 0;
+  }
+  .guests tr.companion td:first-child {
+    padding-left: 28px;
+    color: var(--muted);
+  }
+  .guests td.none {
+    color: var(--faint);
+  }
+  .guests td.empty {
+    color: var(--faint);
+  }
+  .c-name {
+    font-weight: 600;
+  }
+  .guests tr.companion .c-name {
+    font-weight: 400;
+  }
+  .guests .c-acts form {
+    margin: 0;
+  }
+  @media (min-width: 900px) {
+    .table-wrap {
+      overflow: visible;
+    }
+    .guests th:first-child {
+      border-top-left-radius: 10px;
+    }
+    .guests th:last-child {
+      border-top-right-radius: 10px;
+    }
   }
   .tag {
-    display: inline-block;
-    padding: 2px 10px;
+    font-size: 0.78rem;
+    padding: 2px 8px;
     border-radius: 999px;
-    font-size: 0.85rem;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    white-space: nowrap;
+    font-weight: 400;
   }
-  .tag--sim {
-    background: #dfe8dc;
+  .tag.alert {
+    display: inline-block;
+    border-color: var(--alerta);
+    border-radius: 8px;
+    color: var(--ink);
+    white-space: normal;
   }
-  .tag--nao {
-    background: #f1e2d0;
+  .tag.more {
+    background: transparent;
+    cursor: pointer;
+    font-size: 0.78rem;
+    color: var(--ink);
+    margin-left: 6px;
   }
-  .apagar {
-    margin: 0;
+  .tag.more::after {
+    content: ' ▾';
+    color: var(--faint);
   }
-  .codigo-painel {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 24px;
-    align-items: start;
-    margin-bottom: 16px;
+  .tag.more[aria-expanded='true']::after {
+    content: ' ▴';
   }
-  /* O título ocupa a largura toda: as duas colunas começam à mesma altura. */
-  .codigo-painel h2 {
-    grid-column: 1 / -1;
+  .tag.fresh {
+    border-color: var(--verde);
+    color: var(--verde);
+    font-weight: 600;
+    margin-left: 6px;
   }
-  .codigo-painel p {
-    margin: 0 0 8px;
-  }
-  .codigo-painel .aviso {
-    margin: 0;
-  }
-  .codigo {
-    font-family: var(--f-caps);
-    font-size: 2rem;
-    letter-spacing: 0.18em;
-    word-break: break-all;
-  }
-  .codigo-form {
+  .fresh-note {
     display: flex;
-    gap: 8px;
-    margin: 0 0 6px;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--verde);
+    font-size: 0.92rem;
   }
-  .codigo-form input {
-    font: inherit;
-    font-size: 0.95rem;
-    padding: 9px 12px;
-    border: 1px solid #d9cfbd;
-    border-radius: 999px;
-    min-width: 0;
-    flex: 1;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-  }
-  .pequeno {
-    font-size: 0.85rem;
-  }
-  code {
-    font-size: 0.85rem;
-    background: #f4f1ea;
-    padding: 2px 6px;
-    border-radius: 4px;
-    word-break: break-all;
-  }
-  .aviso--alerta {
-    background: #f6e3cf;
-    color: #7a3d12;
-  }
-  .alterada {
-    display: inline-block;
-    margin-left: 6px;
-    font-size: 0.72rem;
-    padding: 0 6px;
-    border-radius: 4px;
-    background: #dcebf1;
-    color: #2f5868;
-  }
-  .sem-email {
-    display: inline-block;
-    margin-left: 6px;
-    font-size: 0.72rem;
-    padding: 0 6px;
-    border-radius: 4px;
-    background: #f6e3cf;
-    color: #8a5a2b;
-  }
-  .link {
-    font: inherit;
-    font-size: 0.85rem;
-    background: none;
+  .fresh-note button {
     border: 0;
-    color: #a3261b;
+    background: none;
+    padding: 0;
+    color: inherit;
     cursor: pointer;
     text-decoration: underline;
-    padding: 0;
+    text-underline-offset: 3px;
   }
-  @media (max-width: 980px) {
-    .kpis {
-      grid-template-columns: repeat(3, 1fr);
-    }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.88rem;
+    white-space: nowrap;
   }
-  @media (max-width: 760px) {
-    .kpis {
-      grid-template-columns: repeat(2, 1fr);
+  .pill i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .when {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  .remind {
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+    font-size: 0.85rem;
+  }
+  .remind.danger {
+    color: var(--danger);
+  }
+  .count {
+    font-size: 0.85rem;
+    color: var(--faint);
+    margin-left: auto;
+  }
+  @media (max-width: 640px) {
+    .table-wrap {
+      border: 0;
+      overflow: visible;
     }
-    .grelha,
-    .codigo-painel {
-      grid-template-columns: 1fr;
+    table.guests {
+      display: block;
+      min-width: 0;
     }
-    .kpi--destaque,
-    .kpi:last-child {
+    .guests thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .guests tbody {
+      display: block;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 2px 14px;
+      margin-bottom: 8px;
+    }
+    .guests tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px 12px;
+      padding: 12px 0;
+    }
+    .guests tr + tr {
+      border-top: 1px solid var(--soft);
+    }
+    .guests td,
+    .guests tr.party td {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+    .guests tr td:empty,
+    .guests tr td.none {
+      display: none;
+    }
+    .guests .c-status {
+      grid-column: 2;
+      grid-row: 1;
+      text-align: right;
+    }
+    .guests .c-age,
+    .guests .c-diet,
+    .guests .c-seat,
+    .guests .c-acts,
+    .guests td[colspan] {
       grid-column: 1 / -1;
     }
-    thead {
-      display: none;
+    .guests td[data-label]::before {
+      content: attr(data-label) ': ';
+      font-size: 0.78rem;
+      color: var(--faint);
     }
-    table,
-    tbody,
-    tr,
-    td {
-      display: block;
+    .guests tr.companion {
+      padding-left: 14px;
     }
-    tr {
-      padding: 10px 0;
-      border-bottom: 1px solid #eee5d6;
+    .guests tr.companion td:first-child {
+      padding-left: 0;
     }
-    tr[hidden] {
-      display: none;
+    .search {
+      max-width: none;
     }
-    td {
-      border: 0;
-      padding: 3px 0;
-      display: grid;
-      grid-template-columns: 110px 1fr;
-      gap: 8px;
+  }
+
+  /* Cartão das mesas */
+  .card.wish {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .card.wish .sub {
+    margin: 4px 0 0;
+  }
+
+  /* Dica */
+  .tip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 10;
+    background: var(--ink);
+    color: var(--panel);
+    font-size: 0.82rem;
+    padding: 6px 10px;
+    border-radius: 8px;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  .tip.on {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Movimento: os cartões entram em cascata e as barras enchem. Nada se mexe com movimento reduzido. */
+  @media (prefers-reduced-motion: no-preference) {
+    .tip {
+      transition: opacity 0.12s ease, transform 0.12s ease;
     }
-    td[data-l]::before {
-      content: attr(data-l);
-      font-family: var(--f-caps);
-      font-size: 0.8rem;
-      color: var(--oliva);
+    .kpis > .card,
+    .grid-2 > .card,
+    .dash > section.card {
+      animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    }
+    .kpis > .card:nth-child(2) {
+      animation-delay: 0.06s;
+    }
+    .kpis > .card:nth-child(3) {
+      animation-delay: 0.12s;
+    }
+    .kpis > .card:nth-child(4) {
+      animation-delay: 0.18s;
+    }
+    .grid-2 > .card {
+      animation-delay: 0.24s;
+    }
+    .dash > section.card {
+      animation-delay: 0.3s;
+    }
+    @keyframes rise {
+      from {
+        opacity: 0;
+        translate: 0 14px;
+      }
+    }
+    .track b,
+    .seg span {
+      transform-origin: left center;
+      animation: fill 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.4s backwards;
+    }
+    @keyframes fill {
+      from {
+        transform: scaleX(0);
+      }
     }
   }
 </style>

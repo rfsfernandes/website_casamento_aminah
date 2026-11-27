@@ -1,0 +1,301 @@
+---
+// "Mesas e lugares": o plano de mesas, vindo do rsvpeventapp (apps/rsvp/src/views/seating.ts).
+// A página é só a moldura; o editor é /seating.js (public/seating.js), alimentado pelo JSON em #seat-data.
+// A forma do plano e as chaves dos lugares: src/lib/mesas.ts.
+import Dashboard from '../../layouts/Dashboard.astro';
+import { listRsvps } from '../../lib/db';
+import { IDADE_ADULTO_LABEL, LIMITES_MESAS, TIPOS_ELEMENTO, TIPOS_MESA, convidadosMesas, lerPlano } from '../../lib/mesas';
+
+export const prerender = false;
+
+const [rows, stored] = await Promise.all([listRsvps(), lerPlano()]);
+const data = {
+  title: 'Aminah & Luís',
+  slug: 'aminah-luis',
+  plan: stored.plan,
+  updatedAt: stored.updatedAt,
+  households: convidadosMesas(rows),
+  adult: IDADE_ADULTO_LABEL,
+  saveUrl: '/api/admin/mesas',
+  tableKinds: TIPOS_MESA,
+  fixtureKinds: TIPOS_ELEMENTO,
+  limits: { seats: LIMITES_MESAS.seats, items: LIMITES_MESAS.items, points: LIMITES_MESAS.points, label: LIMITES_MESAS.label },
+};
+// `<` escapado: nenhum nome consegue fechar a tag do script.
+const json = JSON.stringify(data).replace(/</g, '\\u003c');
+
+const ICON = {
+  round: `<circle cx="12" cy="12" r="5"/><circle cx="12" cy="3.5" r="1.6"/><circle cx="12" cy="20.5" r="1.6"/><circle cx="3.5" cy="12" r="1.6"/><circle cx="20.5" cy="12" r="1.6"/>`,
+  rect: `<rect x="4" y="9" width="16" height="6" rx="1"/><circle cx="8" cy="5" r="1.6"/><circle cx="16" cy="5" r="1.6"/><circle cx="8" cy="19" r="1.6"/><circle cx="16" cy="19" r="1.6"/>`,
+  head: `<rect x="3" y="11" width="18" height="5" rx="1"/><circle cx="7" cy="6.5" r="1.6"/><circle cx="12" cy="6.5" r="1.6"/><circle cx="17" cy="6.5" r="1.6"/>`,
+  more: `<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>`,
+  undo: `<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>`,
+  redo: `<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>`,
+  plus: `<path d="M12 5v14M5 12h14"/>`,
+  minus: `<path d="M5 12h14"/>`,
+  fit: `<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`,
+  names: `<path d="M4 7V5h16v2M9 19h6M12 5v14"/>`,
+};
+---
+
+<Dashboard title="Mesas e lugares · RSVP Aminah & Luís" aba="mesas" h1="Mesas e lugares" sub="A sala, as mesas e quem se senta onde." larga>
+  <span class="st-save" id="st-save" role="status" slot="acoes"></span>
+
+  <div class="st-app">
+    <div class="st-stage">
+      <div class="st-toolbar">
+        <div class="st-group" id="st-add" role="toolbar" aria-label="Adicionar à sala">
+          <button class="btn" type="button" data-add="round"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.round} />Redonda</button>
+          <button class="btn" type="button" data-add="rect"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.rect} />Retangular</button>
+          <button class="btn" type="button" data-add="head"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.head} />De honra</button>
+          <details>
+            <summary class="btn"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.plus} />Outros</summary>
+            <div class="st-menu" role="menu">
+              {Object.entries(TIPOS_ELEMENTO).map(([k, v]) => <button type="button" data-add={k} role="menuitem">{v}</button>)}
+            </div>
+          </details>
+        </div>
+        <div class="st-group" role="toolbar" aria-label="Vista">
+          <button class="st-ib" type="button" id="st-undo" data-act="undo" aria-label="Anular" title="Anular (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.undo} /></button>
+          <button class="st-ib" type="button" id="st-redo" data-act="redo" aria-label="Refazer" title="Refazer"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.redo} /></button>
+          <button class="st-ib" type="button" data-act="zoom-out" aria-label="Afastar" title="Afastar"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.minus} /></button>
+          <button class="st-ib" type="button" data-act="zoom-in" aria-label="Aproximar" title="Aproximar"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.plus} /></button>
+          <button class="st-ib" type="button" data-act="fit" aria-label="Ver a sala toda" title="Ver a sala toda"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.fit} /></button>
+          <button class="st-ib" type="button" data-act="names" aria-pressed="false" aria-label="Mostrar os nomes nos lugares" title="Nomes nos lugares"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.names} /></button>
+          <details>
+            <summary class="st-ib" aria-label="Mais opções" title="Mais opções"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.more} /></summary>
+            <div class="st-menu right" role="menu">
+              <button type="button" role="menuitem" data-act="suggest">Sugerir mesas para quem falta</button>
+              <button type="button" role="menuitem" data-act="print">Imprimir planta e lista</button>
+              <button type="button" role="menuitem" data-act="csv">Exportar lista por mesa (CSV)</button>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div class="st-canvas" id="st-canvas">
+        <svg id="st-svg" xmlns="http://www.w3.org/2000/svg" aria-label="Planta da sala"></svg>
+        <div class="st-hint" id="st-hint" hidden></div>
+        <div class="st-card st-pop" id="st-sel" role="region" aria-label="Detalhes do elemento selecionado" hidden></div>
+      </div>
+      <p class="st-legend">
+        <span><i></i>Livre</span><span><i class="t"></i>Ocupado</span><span><i class="d"></i>Restrições alimentares</span>
+        <span class="st-mouse">Arraste para mover · Duplo clique numa mesa ou elemento abre os detalhes · Duplo clique num canto da sala remove-o · Ctrl + roda para aproximar · R roda a mesa</span>
+        <span class="st-touch">Arraste para mover · Dois toques numa mesa ou elemento abrem os detalhes · Dois toques num canto da sala removem-no · Dois dedos para aproximar · Toque num convidado e depois num lugar</span>
+      </p>
+    </div>
+    <aside class="st-side" aria-label="Convidados">
+      <div class="st-card st-guests" id="st-guests">
+        <div class="st-guests-head"><h2>Convidados</h2><span id="st-count"></span></div>
+        <input class="inp" type="search" id="st-q" placeholder="Procurar nome" aria-label="Procurar nome" />
+        <div class="st-seg" id="st-filter" role="group" aria-label="Mostrar">
+          <button type="button" data-filter="todo" aria-pressed="true">Todos</button><button type="button" data-filter="por" aria-pressed="false">Por sentar</button>
+        </div>
+        <div class="st-stale" id="st-stale" hidden><span></span><button type="button" class="st-link" data-act="free-stale">Libertar esses lugares</button></div>
+        <ul id="st-list" aria-label="Convidados que confirmaram"></ul>
+      </div>
+    </aside>
+  </div>
+  <section class="panel st-tables" aria-labelledby="st-tables-h">
+    <div class="st-tables-head">
+      <h2 id="st-tables-h">Lista por mesa</h2><span id="st-tables-count"></span><span class="grow"></span>
+      <button class="btn" type="button" data-act="print">Imprimir</button><button class="btn" type="button" data-act="csv">Exportar CSV</button>
+    </div>
+    <div class="st-tgrid" id="st-tgrid"></div>
+  </section>
+  <section class="st-print" id="st-print"></section>
+  <div class="st-ghost" id="st-ghost" hidden></div>
+  <div class="st-toast" id="st-toast" role="status" aria-live="polite"></div>
+  <script type="application/json" id="seat-data" set:html={json} />
+  <script is:inline src="/seating.js?v=1"></script>
+</Dashboard>
+
+<style is:global>
+  .st-save { font-size: 13px; color: var(--muted); }
+  .st-save.ok::before { content: "✓ "; }
+  .st-save.err { color: var(--danger); }
+  .st-link { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .st-app { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .st-stage { display: grid; gap: 10px; min-width: 0; }
+  .st-toolbar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+  .st-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .st-toolbar .btn { min-height: 40px; padding: 0 12px; gap: 6px; display: inline-flex; align-items: center; }
+  .st-toolbar .btn svg, .st-ib svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .st-ib { width: 40px; height: 40px; display: inline-grid; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); cursor: pointer; padding: 0; }
+  .st-ib:disabled { opacity: .4; cursor: default; }
+  .st-ib[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  .st-toolbar details { position: relative; }
+  .st-toolbar details > summary { list-style: none; cursor: pointer; }
+  .st-toolbar details > summary::-webkit-details-marker { display: none; }
+  .st-menu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 200px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 18px 40px -20px rgba(0,0,0,.45); display: grid; }
+  .st-menu.right { left: auto; right: 0; }
+  .st-menu button { text-align: left; border: 0; background: none; padding: 9px 10px; border-radius: 8px; cursor: pointer; font: inherit; color: var(--ink); }
+  .st-menu button:hover, .st-menu button:focus-visible { background: var(--soft); }
+  .st-canvas { position: relative; height: min(72vh, 760px); min-height: 380px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--soft); }
+  #st-svg { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; font-family: var(--f-texto); }
+  #st-svg:active { cursor: grabbing; }
+  #st-svg .grid { stroke: var(--line); }
+  #st-svg .room { fill: var(--panel); stroke: var(--ink); stroke-linejoin: round; }
+  #st-svg .wall { fill: var(--muted); }
+  #st-svg .it { cursor: move; }
+  #st-svg .tb { fill: var(--soft); stroke: var(--ink); stroke-width: .03; }
+  #st-svg .fx { fill: color-mix(in srgb, var(--accent) 7%, var(--panel)); stroke: var(--muted); stroke-width: .03; stroke-dasharray: .12 .08; }
+  #st-svg .k-dance .fx { fill: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+  #st-svg .k-pillar .fx { fill: var(--muted); stroke: none; }
+  #st-svg .k-door .fx { fill: var(--panel); stroke: var(--ink); stroke-dasharray: none; stroke-width: .04; }
+  #st-svg .tl { fill: var(--ink); font-weight: 600; pointer-events: none; }
+  #st-svg .tc, #st-svg .fl { fill: var(--muted); pointer-events: none; }
+  #st-svg .fl { font-weight: 500; }
+  #st-svg .seat { cursor: pointer; outline: none; }
+  #st-svg .seat > circle { fill: var(--panel); stroke: var(--muted); stroke-width: .025; transition: stroke-width .12s; }
+  #st-svg .seat .num { fill: var(--muted); pointer-events: none; }
+  #st-svg .seat.taken > circle { fill: var(--accent); stroke: var(--accent); }
+  #st-svg .seat.taken.pending > circle { fill: color-mix(in srgb, var(--accent) 40%, var(--panel)); stroke: var(--accent); stroke-dasharray: .06 .04; }
+  #st-svg .seat .ini { fill: var(--on-accent); font-weight: 600; pointer-events: none; }
+  #st-svg .seat.pending .ini { fill: var(--ink); }
+  #st-svg .seat.stale > circle { fill: var(--warn-bg); stroke: var(--danger); stroke-width: .04; }
+  #st-svg .seat.stale .ini { fill: var(--danger); }
+  #st-svg .seat .diet { fill: var(--alerta); stroke: var(--panel); stroke-width: .025; }
+  #st-svg .seat .nm { fill: var(--ink); font-weight: 500; pointer-events: none; paint-order: stroke; stroke: var(--panel); stroke-width: .05; }
+  #st-svg .seat.picked > circle { stroke: var(--ink); stroke-width: .07; }
+  #st-svg .seat:focus-visible > circle, #st-svg .seat.hover > circle { stroke: var(--ink); stroke-width: .08; }
+  #st-svg.picking .seat.free > circle { stroke: var(--accent); stroke-width: .05; }
+  #st-svg .it.hover .tb { stroke: var(--accent); stroke-width: .08; }
+  #st-svg .frame { fill: none; stroke: var(--accent); pointer-events: none; }
+  #st-svg .h { fill: var(--panel); stroke: var(--accent); stroke-width: .03; cursor: pointer; }
+  #st-svg .h.rot { cursor: grab; }
+  #st-svg .h.size { cursor: nwse-resize; }
+  #st-svg .h.corner { fill: var(--ink); stroke: var(--panel); cursor: move; }
+  #st-svg .h.corner.on { fill: var(--accent); }
+  #st-svg .h.mid { fill: var(--panel); stroke: var(--muted); opacity: .85; cursor: copy; }
+  #st-svg .plus { stroke: var(--muted); pointer-events: none; }
+  .st-hint { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 10px 30px -20px rgba(0,0,0,.5); font-size: 14px; }
+  .st-hint[hidden] { display: none; }
+  .st-side { display: grid; position: sticky; top: 16px; max-height: calc(100vh - 32px); grid-template-rows: minmax(0, 1fr); }
+  .st-side > * { min-height: 0; }
+  .st-card { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 14px; }
+  /* Os detalhes de uma mesa ou elemento: um cartão no canto do plano, aberto com duplo clique. */
+  .st-pop { position: absolute; z-index: 5; top: 10px; right: 10px; width: 236px; max-width: calc(100% - 20px); max-height: calc(100% - 20px); box-sizing: border-box; overflow: auto; overscroll-behavior: contain; display: grid; gap: 10px; align-content: start; padding: 12px; border-radius: 14px; box-shadow: 0 18px 40px -22px rgba(0,0,0,.45); }
+  .st-pop .field { gap: 3px; }
+  .st-pop .field > span { font-size: 12px; }
+  .st-pop .inp { min-height: 36px; padding-block: 6px; font-size: 14px; }
+  .st-pop .st-sel-head h2 { font-size: 15px; line-height: 1.25; }
+  .st-pop .st-l, .st-pop .st-check { font-size: 12px; }
+  .st-pop .st-ctl { gap: 8px 10px; }
+  .st-pop .st-two { gap: 8px; }
+  .st-pop .st-acts .btn { min-height: 34px; padding: 0 12px; font-size: 13px; }
+  .st-pop .st-x { width: 28px; height: 28px; flex: none; }
+  .st-who > summary { cursor: pointer; width: fit-content; }
+  .st-who[open] > summary { margin-bottom: 2px; }
+  .st-who li { font-size: 13px; }
+  .st-pop[hidden] { display: none; }
+  .st-canvas:has(.st-hint:not([hidden])) .st-pop { max-height: calc(100% - 92px); }
+  .st-sel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .st-sel-head h2, .st-guests h2 { margin: 0; overflow-wrap: anywhere; }
+  .st-sel-head .st-l { display: block; margin-top: 2px; }
+  .st-ctl { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+  .st-c { display: grid; gap: 4px; }
+  .st-pop .st-step button { width: 30px; height: 30px; font-size: 16px; }
+  .st-pop .st-step output { min-width: 36px; font-size: 13px; }
+  .st-x { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; color: var(--muted); }
+  .st-l { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .st-step { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .st-step button { width: 38px; height: 36px; border: 0; background: var(--panel); cursor: pointer; font-size: 18px; color: var(--ink); }
+  .st-step button:disabled { opacity: .35; cursor: default; }
+  .st-step output { min-width: 48px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .st-check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+  .st-check input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; }
+  .st-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .st-p { margin: 0; font-size: 14px; color: var(--muted); }
+  .st-seats ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+  .st-seats li { display: flex; gap: 8px; align-items: baseline; font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .st-seats li:last-child { border-bottom: 0; }
+  .st-seats .n { width: 22px; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .st-seats .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .st-seats .who small { display: block; color: var(--muted); }
+  .st-seats .free { flex: 1; color: var(--muted); }
+  .st-seats .stale { flex: 1; color: var(--danger); }
+  .st-seats .who small.res { display: inline; font-size: 12px; }
+  .st-seats .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--alerta); vertical-align: middle; margin-left: 4px; }
+  /* "Lista por mesa": quem se senta onde, mesa a mesa, por baixo do plano. */
+  .st-tables { display: grid; gap: 14px; }
+  .st-tables-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .st-tables-head .grow { flex: 1; }
+  #st-tables-count { font-size: 14px; color: var(--muted); }
+  .st-tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+  .st-tcard { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--panel); cursor: pointer; }
+  .st-tcard:hover { border-color: var(--muted); }
+  .st-tcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .st-tcard.wait { border-style: dashed; cursor: default; }
+  .st-tcard-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .st-tcard-head > span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .st-tname { border: 0; background: none; padding: 0; margin: 0; font-family: var(--f-caps); font-size: 16px; color: var(--ink); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+  .st-tname:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .st-tcard.wait b { font-family: var(--f-caps); font-size: 16px; font-weight: 400; }
+  .st-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .st-guests { display: grid; gap: 10px; grid-template-rows: auto auto auto auto minmax(0, 1fr); min-height: 0; overflow: hidden; }
+  .st-guests-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  #st-count { font-size: 13px; color: var(--muted); }
+  .st-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 2px; gap: 2px; width: fit-content; }
+  .st-seg button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; color: var(--muted); }
+  .st-seg button[aria-pressed="true"] { background: var(--soft); color: var(--ink); font-weight: 500; }
+  .st-stale { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-ink); font-size: 13px; }
+  .st-stale[hidden] { display: none; }
+  .st-stale .st-link { color: inherit; }
+  #st-list { list-style: none; margin: 0; padding: 0 2px 4px 0; overflow: auto; display: grid; gap: 10px; align-content: start; min-height: 120px; }
+  .st-hh-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .st-hh-head b.solo { font-size: 13px; font-weight: 500; color: var(--muted); padding-left: 2px; }
+  .st-meta { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .st-tag { padding: 1px 7px; border-radius: 999px; border: 1px dashed var(--line); }
+  .st-hh ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .st-chip { width: 100%; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 7px 10px 7px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); cursor: grab; font: inherit; font-size: 14px; user-select: none; -webkit-user-select: none; }
+  .st-chip.hh { width: auto; max-width: 100%; padding: 4px 10px 4px 4px; border-style: dashed; font-size: 13px; }
+  .st-chip.hh b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st-chip .grip { grid-row: span 2; width: 22px; height: 28px; display: grid; place-items: center; color: var(--muted); touch-action: none; border-radius: 6px; font-size: 14px; }
+  .st-chip.hh .grip { grid-row: auto; height: 22px; }
+  .st-chip .nm { overflow-wrap: anywhere; }
+  .st-chip small { grid-column: 2; font-size: 12px; color: var(--muted); }
+  .st-chip.seated { background: var(--soft); }
+  .st-chip.seated small { color: var(--ink); }
+  .st-chip.picked, .st-hh.picked .st-chip.hh { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .st-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .st-chip .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--alerta); vertical-align: middle; margin-left: 2px; }
+  .st-empty { color: var(--muted); font-size: 14px; padding: 14px; border: 1px dashed var(--line); border-radius: 12px; text-align: center; }
+  .st-ghost { position: fixed; z-index: 100; left: 0; top: 0; pointer-events: none; padding: 8px 12px; border-radius: 10px; background: var(--ink); color: var(--panel); font-size: 14px; box-shadow: 0 14px 30px -12px rgba(0,0,0,.5); display: grid; }
+  .st-ghost[hidden] { display: none; }
+  .st-ghost span { font-size: 12px; opacity: .75; }
+  body.st-dragging, body.st-dragging * { cursor: grabbing !important; }
+  .st-toast { position: fixed; z-index: 90; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; max-width: min(520px, calc(100% - 32px)); background: var(--ink); color: var(--panel); padding: 10px 16px; border-radius: 10px; font-size: 14px; transition: opacity .2s, transform .25s; }
+  .st-toast.on { opacity: 1; transform: translate(-50%, 0); }
+  .st-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin: 0; }
+  .st-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; border: 1px solid var(--muted); }
+  .st-legend .t { background: var(--accent); border-color: var(--accent); }
+  .st-legend .d { background: var(--alerta); border-color: var(--alerta); width: 8px; height: 8px; }
+  .st-print { display: none; }
+  .st-touch { display: none; }
+  @media (hover: none) { .st-mouse { display: none; } .st-touch { display: inline; } }
+  @media (max-width: 960px) {
+    .st-app { grid-template-columns: 1fr; }
+    .st-side { position: static; max-height: none; grid-template-rows: auto; }
+    .st-canvas { height: 54vh; min-height: 320px; }
+    #st-list { max-height: 60vh; }
+    /* Em ecrãs pequenos, o cartão é uma folha ao fundo do plano. */
+    .st-pop { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; max-height: 50%; }
+    .st-canvas:has(.st-hint:not([hidden])) .st-pop { max-height: 50%; bottom: 76px; }
+  }
+  @media print {
+    .st-toolbar, .st-side, .st-pop, .st-tables, .st-save, .st-hint, .st-toast, .st-legend, .notice { display: none !important; }
+    body { background: #fff; }
+    .page-head p { margin: 0; }
+    .st-app { display: block; }
+    .st-canvas { height: 16cm; border: 0; background: #fff; break-after: page; }
+    #st-svg .h, #st-svg .plus, #st-svg .frame, #st-svg .bg { display: none; }
+    .st-print { display: block; }
+    .st-print h2 { font-family: var(--f-caps); font-size: 20px; }
+    .st-print-grid { columns: 3 200px; column-gap: 24px; }
+    .st-print section { break-inside: avoid; margin-bottom: 14px; }
+    .st-print h3 { font-size: 14px; margin: 0 0 4px; }
+    .st-print h3 small { font-weight: 400; color: #666; }
+    .st-print ol { margin: 0; padding-left: 20px; font-size: 12px; }
+    .st-print small { color: #666; }
+  }
+</style>

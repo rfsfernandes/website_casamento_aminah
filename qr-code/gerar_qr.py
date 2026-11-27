@@ -5,7 +5,7 @@ from pathlib import Path
 import segno
 from PIL import Image, ImageDraw, ImageFont
 
-URL = 'https://casamento-aminah-luis.virtusprompt.workers.dev'
+URL = 'https://aminah-luis.simvou.pt'
 PROJ = Path(sys.argv[1])
 OUT = PROJ / 'qr-code'
 FONTS = Path(sys.argv[2])

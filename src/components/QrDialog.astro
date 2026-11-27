@@ -1,0 +1,323 @@
+---
+// O desenhador de códigos QR, vindo do rsvpeventapp (apps/rsvp/src/views/qr.ts): uma janela que se abre a partir
+// de qualquer botão [data-qr]. O código é feito no browser por /qr.js (codificador e desenho); o link nunca sai
+// da página. As escolhas ficam guardadas neste browser (localStorage), não no servidor.
+//
+// Com data-qr-code (há código de acesso), pode-se escolher entre pedir o código depois de ler o QR ou
+// incluí-lo no QR (/?c=CÓDIGO, entra direto).
+interface Props {
+  /** Cor de destaque do convite (legível em branco). */
+  accent: string;
+  /** Cor do papel do convite. */
+  bg: string;
+}
+const { accent, bg } = Astro.props;
+
+// Pequenos desenhos de cada estilo (24×24).
+const cell = (x: number, y: number) => [3 + x * 6, 3 + y * 6] as const;
+const PATTERN: [number, number][] = [[0, 0], [1, 0], [0, 1], [2, 1], [1, 2], [2, 2], [2, 0]];
+const DOT_ICONS: Record<string, string> = {
+  square: PATTERN.map(([x, y]) => { const [a, b] = cell(x, y); return `<rect x="${a}" y="${b}" width="6" height="6"/>`; }).join(''),
+  soft: PATTERN.map(([x, y]) => { const [a, b] = cell(x, y); return `<rect x="${a}" y="${b}" width="6" height="6" rx="2.6"/>`; }).join(''),
+  dots: PATTERN.map(([x, y]) => { const [a, b] = cell(x, y); return `<circle cx="${a + 3}" cy="${b + 3}" r="2.7"/>`; }).join(''),
+  bars: `<rect x="3.6" y="3.3" width="4.8" height="11.4" rx="2.4"/><rect x="9.6" y="3.3" width="4.8" height="5.4" rx="2.4"/><rect x="9.6" y="15.3" width="4.8" height="5.4" rx="2.4"/><rect x="15.6" y="3.3" width="4.8" height="17.4" rx="2.4"/>`,
+};
+const ring = (outer: string, inner: string, centre: string) => `<path fill-rule="evenodd" d="${outer} ${inner}"/><path d="${centre}"/>`;
+const CORNER_ICONS: Record<string, string> = {
+  square: ring('M2 2h20v20H2z', 'M5 5v14h14V5z', 'M8 8h8v8H8z'),
+  rounded: ring('M8 2h8a6 6 0 0 1 6 6v8a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z', 'M8.5 5A3.5 3.5 0 0 0 5 8.5v7A3.5 3.5 0 0 0 8.5 19h7a3.5 3.5 0 0 0 3.5-3.5v-7A3.5 3.5 0 0 0 15.5 5z', 'M10.5 8h3A2.5 2.5 0 0 1 16 10.5v3a2.5 2.5 0 0 1-2.5 2.5h-3A2.5 2.5 0 0 1 8 13.5v-3A2.5 2.5 0 0 1 10.5 8z'),
+  circle: ring('M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z', 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z'),
+  leaf: ring('M9 2h13v13a7 7 0 0 1-7 7H2V9a7 7 0 0 1 7-7z', 'M9.5 5A4.5 4.5 0 0 0 5 9.5V19h9.5a4.5 4.5 0 0 0 4.5-4.5V5z', 'M11 8h5v5a3 3 0 0 1-3 3H8v-5a3 3 0 0 1 3-3z'),
+};
+const DOT_NAMES: [string, string][] = [['square', 'Quadrados'], ['soft', 'Suaves'], ['dots', 'Pontos'], ['bars', 'Barras']];
+const CORNER_NAMES: [string, string][] = [['square', 'Retos'], ['rounded', 'Arredondados'], ['circle', 'Círculos'], ['leaf', 'Folha']];
+
+const colours: [string, string][] = [[accent, 'Cor do convite'], ['#1A1918', 'Preto'], ['#5F5D58', 'Cinzento']];
+const backs: [string, string, string][] = [['#ffffff', 'Branco', ''], [bg, 'Papel do convite', ''], ['transparent', 'Transparente', 'clear']];
+---
+
+<dialog class="qr-dlg" data-qr-dialog data-event="aminah-luis" data-color={accent} aria-labelledby="qr-h">
+  <div class="qr-in">
+    <div class="qr-top">
+      <div><h2 id="qr-h">Código QR</h2><p class="lead" data-qr-for></p><span class="url" data-qr-url></span></div>
+      <button class="qr-x" type="button" data-qr-close aria-label="Fechar">✕</button>
+    </div>
+    <p class="qr-warn" data-qr-note hidden></p>
+    <div class="qr-body">
+      <div class="qr-stage">
+        <div class="qr-frame"><canvas data-qr-canvas width="600" height="600" role="img" aria-label="Pré-visualização do código QR"></canvas></div>
+        <p class="qr-check" data-qr-check aria-live="polite"></p>
+        <p class="qr-warn" data-qr-warn hidden></p>
+        <p class="hint">Para imprimir, use pelo menos 2,5 cm de lado e pontos escuros num fundo claro.</p>
+      </div>
+      <form class="qr-opts" data-qr-form>
+        <fieldset data-qr-codeopt hidden>
+          <legend>Código de acesso</legend>
+          <div class="qr-codeopt">
+            <label><input type="radio" name="withCode" value="no" /><b>Pedir o código</b><span>O QR abre o convite e quem o ler escreve o código impresso ao lado.</span></label>
+            <label><input type="radio" name="withCode" value="yes" /><b>Incluir o código no QR</b><span>Abre o convite logo, sem escrever nada. Quem tiver uma foto do QR também entra.</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Estilo dos pontos</legend>
+          <div class="chips">
+            {DOT_NAMES.map(([v, l]) => <label class="chip"><input type="radio" name="dots" value={v} /><svg viewBox="0 0 24 24" aria-hidden="true" set:html={DOT_ICONS[v]} />{l}</label>)}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Cantos</legend>
+          <div class="chips">
+            {CORNER_NAMES.map(([v, l]) => <label class="chip"><input type="radio" name="corners" value={v} /><svg viewBox="0 0 24 24" aria-hidden="true" set:html={CORNER_ICONS[v]} />{l}</label>)}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Cor</legend>
+          <div class="sws">
+            {colours.map(([v, l]) => <button type="button" class="sw" data-sw="color" data-v={v} style={`--c:${v}`} aria-label={l} title={l} aria-pressed="false" />)}
+            <label class="sw pick" title="Outra cor" data-pick="color"><input type="color" data-custom="color" aria-label="Outra cor" /></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Cor dos cantos</legend>
+          <div class="sws">
+            <button type="button" class="sw same" data-sw="cornerColor" data-v="" style="--c:transparent" aria-label="Igual aos pontos" title="Igual aos pontos" aria-pressed="false">=</button>
+            {colours.map(([v, l]) => <button type="button" class="sw" data-sw="cornerColor" data-v={v} style={`--c:${v}`} aria-label={l} title={l} aria-pressed="false" />)}
+            <label class="sw pick" title="Outra cor" data-pick="cornerColor"><input type="color" data-custom="cornerColor" aria-label="Outra cor" /></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Fundo</legend>
+          <div class="sws">
+            {backs.map(([v, l, c]) => <button type="button" class:list={['sw', c]} data-sw="background" data-v={v} style={`--c:${v}`} aria-label={l} title={l} aria-pressed="false" />)}
+            <label class="sw pick" title="Outra cor de fundo" data-pick="background"><input type="color" data-custom="background" aria-label="Outra cor de fundo" /></label>
+          </div>
+        </fieldset>
+      </form>
+    </div>
+    <div class="qr-foot">
+      <label class="size"><span>Tamanho</span><select class="inp" data-qr-px>
+        <option value="512">512 px</option><option value="1024" selected>1024 px</option><option value="2048">2048 px (para imprimir)</option>
+      </select></label>
+      <div class="go">
+        <button class="btn" type="button" data-qr-copy hidden>Copiar imagem</button>
+        <button class="btn primary" type="button" data-qr-save>Guardar PNG</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<script is:inline src="/qr.js?v=1"></script>
+<script is:inline>
+  // Abre a janela a partir de qualquer botão [data-qr], mantém a pré-visualização a par das escolhas, avisa quando há
+  // pouco contraste, testa o código com o leitor de QR do próprio browser (quando há) e guarda ou copia um PNG.
+  (() => {
+    const dlg = document.querySelector('[data-qr-dialog]');
+    if (!dlg || !window.rsvpQr) return;
+    const Q = window.rsvpQr, cv = dlg.querySelector('[data-qr-canvas]'), form = dlg.querySelector('[data-qr-form]');
+    const pxSel = dlg.querySelector('[data-qr-px]'), check = dlg.querySelector('[data-qr-check]'), warn = dlg.querySelector('[data-qr-warn]');
+    const key = 'qr:' + dlg.dataset.event;
+    const defaults = { dots: 'soft', corners: 'rounded', color: dlg.dataset.color, cornerColor: '', background: '#ffffff', px: '1024', withCode: 'no' };
+    let st = Object.assign({}, defaults), code = null, file = 'convite', timer = 0, target = null;
+    const codeOpt = dlg.querySelector('[data-qr-codeopt]'), noteEl = dlg.querySelector('[data-qr-note]');
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || '{}');
+      if (saved && typeof saved === 'object') Object.assign(st, saved);
+    } catch (e) {}
+    const save = () => { try { localStorage.setItem(key, JSON.stringify(st)); } catch (e) {} };
+    const hex = (v) => /^#[0-9a-f]{6}$/i.test(v);
+    const slug = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'convite';
+
+    const sync = () => {
+      form.querySelectorAll('input[type=radio]').forEach((r) => { r.checked = st[r.name] === r.value; });
+      ['color', 'cornerColor', 'background'].forEach((f) => {
+        let hit = false;
+        form.querySelectorAll('[data-sw="' + f + '"]').forEach((b) => {
+          const on = b.dataset.v.toLowerCase() === String(st[f]).toLowerCase();
+          b.setAttribute('aria-pressed', on);
+          hit = hit || on;
+        });
+        const pick = form.querySelector('[data-pick="' + f + '"]'), inp = pick.querySelector('input');
+        if (hex(st[f])) inp.value = st[f];
+        pick.setAttribute('aria-pressed', !hit);
+        pick.style.background = hit ? '' : st[f];
+      });
+      pxSel.value = st.px;
+    };
+
+    const advice = () => {
+      const bg = st.background === 'transparent' ? '#ffffff' : st.background;
+      const fgs = [st.color, st.cornerColor || st.color];
+      const inverted = fgs.some((c) => Q.luminance(c) > Q.luminance(bg));
+      const low = Math.min.apply(null, fgs.map((c) => Q.contrast(c, bg)));
+      const msgs = [];
+      if (inverted) msgs.push('Cor clara num fundo escuro: muitas câmaras não leem códigos invertidos. Prefira pontos escuros num fundo claro.');
+      else if (low < 3) msgs.push('Pouco contraste: alguns telemóveis podem não conseguir ler. Escolha uma cor mais escura ou um fundo mais claro.');
+      if (st.background === 'transparent') msgs.push('Fundo transparente: coloque o código sobre um fundo claro e liso.');
+      warn.hidden = !msgs.length;
+      warn.textContent = msgs.join(' ');
+    };
+
+    // Quando o browser tem leitor de QR (Chrome, Edge, Android), lê a pré-visualização para confirmar.
+    const verify = () => {
+      clearTimeout(timer);
+      if (!('BarcodeDetector' in window)) { check.textContent = ''; return; }
+      timer = setTimeout(async () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = c.height = 600;
+          const g = c.getContext('2d');
+          g.fillStyle = '#fff';
+          g.fillRect(0, 0, 600, 600);
+          Q.draw(g, code, Object.assign({}, st, { px: 600, background: st.background === 'transparent' ? '#ffffff' : st.background }));
+          const found = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(c);
+          const ok = found.some((f) => f.rawValue === dlg.dataset.url);
+          check.className = 'qr-check ' + (ok ? 'ok' : 'bad');
+          check.textContent = ok ? '✓ Testado: este dispositivo leu o código.' : 'Este dispositivo não conseguiu ler o código. Experimente outro estilo ou mais contraste.';
+        } catch (e) { check.textContent = ''; }
+      }, 250);
+    };
+
+    // O que o QR abre: o link e, se se escolher, o código de acesso (/?c=CÓDIGO entra direto).
+    const point = () => {
+      const withCode = !!target.code && st.withCode === 'yes';
+      const url = withCode ? target.url + '?c=' + encodeURIComponent(target.code) : target.url;
+      try { code = Q.encode(url, 'M'); } catch (err) { code = null; return false; }
+      dlg.dataset.url = url;
+      dlg.querySelector('[data-qr-url]').textContent = url;
+      const note = !target.code
+        ? target.note
+        : withCode
+          ? 'Este QR leva o código (' + target.code + '): quem o ler entra direto. Se mudar o código, este QR deixa de abrir o convite e tem de guardar um novo.'
+          : 'O QR abre o link. Quem o ler ainda tem de escrever o código (' + target.code + '): imprima-o ao lado.';
+      noteEl.hidden = !note;
+      noteEl.textContent = note || '';
+      file = target.file + (withCode ? '-com-codigo' : '');
+      return true;
+    };
+
+    const render = () => {
+      if (!code) return;
+      Q.draw(cv.getContext('2d'), code, Object.assign({}, st, { px: cv.width }));
+      advice();
+      verify();
+    };
+    const change = () => { save(); sync(); render(); };
+
+    form.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.type === 'radio') { st[t.name] = t.value; if (t.name === 'withCode') point(); change(); }
+    });
+    form.addEventListener('input', (e) => { const f = e.target.dataset.custom; if (f) { st[f] = e.target.value; change(); } });
+    form.addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) { st[b.dataset.sw] = b.dataset.v; change(); } });
+    pxSel.addEventListener('change', () => { st.px = pxSel.value; save(); });
+
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-qr]');
+      if (!b) return;
+      target = { url: b.dataset.qr, code: b.dataset.qrCode || '', note: b.dataset.qrNote || '', file: slug(b.dataset.qrFile || b.dataset.qrLabel || 'convite') };
+      codeOpt.hidden = !target.code;
+      if (!point()) return;
+      dlg.querySelector('[data-qr-for]').textContent = b.dataset.qrLabel || '';
+      check.textContent = '';
+      sync();
+      render();
+      dlg.showModal();
+    });
+    dlg.querySelector('[data-qr-close]').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+
+    const png = () => new Promise((res) => {
+      const px = Number(st.px) || 1024, c = document.createElement('canvas');
+      c.width = c.height = px;
+      Q.draw(c.getContext('2d'), code, Object.assign({}, st, { px }));
+      c.toBlob(res, 'image/png');
+    });
+    dlg.querySelector('[data-qr-save]').addEventListener('click', async () => {
+      const blob = await png();
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'qr-' + file + '.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    });
+    const copy = dlg.querySelector('[data-qr-copy]');
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+      copy.hidden = false;
+      copy.addEventListener('click', async () => {
+        try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]); copy.textContent = 'Copiada'; }
+        catch (e) { copy.textContent = 'Não foi possível copiar'; }
+        setTimeout(() => { copy.textContent = 'Copiar imagem'; }, 1600);
+      });
+    }
+  })();
+</script>
+
+<style is:global>
+  dialog.qr-dlg { width: min(880px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--ink); box-shadow: 0 30px 80px -30px rgba(0,0,0,.45); }
+  dialog.qr-dlg::backdrop { background: rgba(20,18,16,.5); backdrop-filter: blur(2px); }
+  .qr-in { padding: 22px; display: grid; gap: 18px; }
+  .qr-top { display: flex; align-items: start; gap: 12px; }
+  .qr-top > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .qr-top h2 { margin: 0; font-family: var(--f-caps); text-transform: uppercase; letter-spacing: .1em; font-weight: 400; font-size: 1rem; color: var(--verde); }
+  .qr-top .lead { margin: 0; }
+  .qr-top .url { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
+  .qr-x { width: 40px; height: 40px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); cursor: pointer; font-size: 16px; }
+  .qr-body { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .qr-stage { display: grid; gap: 10px; position: sticky; top: 0; }
+  .qr-stage p { margin: 0; }
+  .qr-frame { aspect-ratio: 1; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center;
+    background-color: #fff; background-image: linear-gradient(45deg, #ECE9E4 25%, transparent 25%, transparent 75%, #ECE9E4 75%), linear-gradient(45deg, #ECE9E4 25%, transparent 25%, transparent 75%, #ECE9E4 75%);
+    background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+  .qr-frame canvas { width: 100%; height: 100%; display: block; }
+  .qr-check { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: start; min-height: 20px; }
+  .qr-check.ok { color: #0B7A0B; } .qr-check.bad { color: var(--warn-ink); }
+  .qr-warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 10px; padding: 10px 12px; font-size: 13px; margin: 0; }
+  .qr-opts { display: grid; gap: 16px; }
+  .qr-opts fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; }
+  .qr-opts legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 8px; font-family: var(--f-caps); }
+  .qr-codeopt { display: grid; gap: 8px; }
+  .qr-codeopt label { position: relative; display: grid; gap: 2px; padding: 10px 12px 10px 38px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; background: var(--panel); }
+  .qr-codeopt input { position: absolute; left: 13px; top: 13px; margin: 0; accent-color: var(--verde); }
+  .qr-codeopt b { font-weight: 600; font-size: 14px; }
+  .qr-codeopt span { font-size: 13px; color: var(--muted); }
+  .qr-codeopt label:has(input:checked) { border-color: var(--verde); box-shadow: 0 0 0 1px var(--verde); }
+  .qr-dlg .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .qr-dlg .chip { position: relative; display: grid; justify-items: center; gap: 6px; padding: 10px 6px 8px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font-size: 12px; background: var(--panel); transition: border-color .2s, box-shadow .2s; }
+  .qr-dlg .chip input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .qr-dlg .chip svg { width: 30px; height: 30px; fill: currentColor; }
+  .qr-dlg .chip:has(input:checked) { border-color: var(--verde); box-shadow: 0 0 0 1px var(--verde); }
+  .qr-dlg .chip:has(input:focus-visible) { outline: 2px solid var(--verde); outline-offset: 2px; }
+  .sws { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .sw { width: 34px; height: 34px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); background: var(--c); cursor: pointer; padding: 0; position: relative; display: grid; place-items: center; font-size: 11px; color: var(--muted); }
+  .sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ink); }
+  .sw.same { background: var(--soft); font-size: 15px; }
+  .sw.clear { background-color: #fff; background-image: linear-gradient(45deg, #DDD 25%, transparent 25%, transparent 75%, #DDD 75%), linear-gradient(45deg, #DDD 25%, transparent 25%, transparent 75%, #DDD 75%); background-size: 10px 10px; background-position: 0 0, 5px 5px; }
+  .sw.pick { background: conic-gradient(#E5484D, #F5A524, #3DB86B, #3B82F6, #8B5CF6, #E5484D); overflow: hidden; }
+  .sw.pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; border: 0; padding: 0; }
+  .qr-stage .hint { font-size: 12px; color: var(--faint); }
+  .qr-foot { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 14px 22px; margin: 0 -22px -22px; border-top: 1px solid var(--line);
+    position: sticky; bottom: 0; background: var(--panel); border-radius: 0 0 18px 18px; z-index: 1; }
+  .qr-foot .size { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+  .qr-foot select.inp { width: auto; min-height: 40px; }
+  .qr-foot .go { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  @media (max-width: 720px) {
+    dialog.qr-dlg { width: 100%; max-width: none; max-height: 92%; margin: auto 0 0; border-radius: 18px 18px 0 0; border-bottom: 0; }
+    .qr-in { padding: 18px 16px; }
+    .qr-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); margin: 0 -16px -18px; border-radius: 0; box-shadow: 0 -12px 24px -18px rgba(0,0,0,.35); }
+    .qr-body { grid-template-columns: 1fr; gap: 18px; }
+    .qr-stage { position: static; width: min(260px, 100%); justify-self: center; }
+    .qr-foot .go, .qr-foot .go .btn { width: 100%; }
+    .qr-foot .go { display: grid; grid-template-columns: 1fr 1fr; }
+    .qr-foot .go .btn[hidden] + .btn { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.qr-dlg[open] { animation: qr-in .38s cubic-bezier(.22, 1, .36, 1); }
+    dialog.qr-dlg[open]::backdrop { animation: qr-fade .3s ease; }
+    @keyframes qr-in { from { opacity: 0; translate: 0 14px; scale: .98; } }
+    @keyframes qr-fade { from { opacity: 0; } }
+    @media (max-width: 720px) { @keyframes qr-in { from { translate: 0 40%; } } }
+  }
+</style>

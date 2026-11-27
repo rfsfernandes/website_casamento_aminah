@@ -3,7 +3,7 @@ from pathlib import Path
 import cv2, numpy as np
 from PIL import Image
 pasta = Path(sys.argv[1])
-URL = 'https://casamento-aminah-luis.virtusprompt.workers.dev'
+URL = 'https://aminah-luis.simvou.pt'
 from PIL import ImageFilter
 dets = [cv2.QRCodeDetector(), cv2.QRCodeDetectorAruco()]
 def ler(im):
