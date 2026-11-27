@@ -4,10 +4,12 @@
 import Dashboard from '../../layouts/Dashboard.astro';
 import QrDialog from '../../components/QrDialog.astro';
 import { lerCodigo } from '../../lib/acesso';
+import { lerPrazo, prazoPassou, textoPrazo } from '../../lib/prazo';
 
 export const prerender = false;
 
-const codigo = await lerCodigo();
+const [codigo, prazo] = await Promise.all([lerCodigo(), lerPrazo()]);
+const fechado = prazoPassou(prazo);
 const url = `${Astro.url.origin}/`;
 const comCodigo = codigo ? `${url}?c=${codigo}` : null;
 const aviso = {
@@ -15,15 +17,20 @@ const aviso = {
   removido: ['Código removido: o convite está aberto a quem tiver o link.', false],
   invalido: ['O código tem de ter entre 4 e 24 letras ou números.', true],
 }[Astro.url.searchParams.get('codigo') ?? ''] as [string, boolean] | undefined;
+const avisoPrazo = {
+  guardado: ['Prazo guardado.', false],
+  invalido: ['Essa data (ou hora) não é válida.', true],
+}[Astro.url.searchParams.get('prazo') ?? ''] as [string, boolean] | undefined;
 ---
 
 <Dashboard
   title="Partilhar · RSVP Aminah & Luís"
   aba="partilhar"
   h1="Partilhar"
-  sub="Como os convidados abrem o convite: o link (ou o QR code) e o código impresso."
+  sub="Como os convidados abrem o convite (o link, o QR code e o código impresso) e até quando podem responder."
 >
   {aviso && <p class:list={['notice', { err: aviso[1] }]} role="status">{aviso[0]}</p>}
+  {avisoPrazo && <p class:list={['notice', { err: avisoPrazo[1] }]} role="status">{avisoPrazo[0]}</p>}
 
   <section class="card partilha-grid" aria-labelledby="codigo-h" id="codigo">
     <div>
@@ -78,6 +85,26 @@ const aviso = {
         )
       }
     </div>
+  </section>
+
+  <section class="card partilha-grid" aria-labelledby="prazo-h" id="prazo">
+    <div>
+      <h2 id="prazo-h">Prazo para confirmar</h2>
+      <p class="prazo-data">{textoPrazo(prazo)}</p>
+      <p class="sub">
+        {
+          fechado
+            ? 'O prazo já passou: o formulário está fechado e os convidados veem a mensagem de fim. Escolha uma data mais tarde para o reabrir.'
+            : 'No convite aparece "Confirma até" com a contagem decrescente. Depois desta data, o formulário fecha e os convidados deixam de poder responder ou alterar a resposta.'
+        }
+      </p>
+    </div>
+    <form method="post" action="/api/admin/prazo" class="prazo-form">
+      <label class="field"><span>Data</span><input class="inp" type="date" name="data" value={prazo.data} required /></label>
+      <label class="field"><span>Hora (opcional)</span><input class="inp" type="time" name="hora" value={prazo.hora} /></label>
+      <button class="btn primary" type="submit">Guardar</button>
+      <p class="sub">Hora de Portugal. Sem hora, o último dia conta todo (fecha à meia-noite).</p>
+    </form>
   </section>
 
   <section class="card" aria-labelledby="link-h">
@@ -189,6 +216,29 @@ const aviso = {
     border-radius: 999px;
     text-transform: uppercase;
     letter-spacing: 0.1em;
+  }
+  .prazo-data {
+    font-family: var(--f-caps);
+    font-size: 1.6rem;
+    margin: 0 0 6px;
+  }
+  .prazo-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 8px 10px;
+    align-items: end;
+  }
+  .prazo-form .sub {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  @media (max-width: 480px) {
+    .prazo-form {
+      grid-template-columns: 1fr 1fr;
+    }
+    .prazo-form .btn {
+      grid-column: 1 / -1;
+    }
   }
   .linhas {
     display: grid;

@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { lerPrazo, textoPrazo } from './prazo';
 import { textoRestricao, type RsvpInput } from './db';
 import { idadeLabel } from './rsvp';
 import { devolver, reservar } from './seguranca';
@@ -124,7 +125,7 @@ export async function enviarConfirmacao(o: { para: string; nome: string; vai: bo
           ? `Contamos convosco: ${o.pessoas} pessoas. Mal podemos esperar por celebrar juntos.`
           : 'Mal podemos esperar por celebrar contigo.'
         : 'Obrigado por nos avisares. Vamos sentir a tua falta!',
-      'Se precisares de mudar alguma coisa, usa o botão abaixo até 15 de julho de 2027.',
+      `Se precisares de mudar alguma coisa, usa o botão abaixo até ${textoPrazo(await lerPrazo())}.`,
     ],
     botao: { texto: 'Ver ou alterar a resposta', url: o.url },
     rodape: 'Este link é só teu: quem o tiver pode alterar a tua resposta.',

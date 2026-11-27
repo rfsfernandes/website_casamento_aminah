@@ -3,13 +3,14 @@
 // O servidor junta os dados em #dash-data; o script no fim da página desenha tudo (como lá).
 import Dashboard from '../../layouts/Dashboard.astro';
 import { listRsvps } from '../../lib/db';
-import { IDADES, IDADE_ADULTO, RSVP_FECHA_EM, idadeCurta, idadeLabel, rsvpFechado } from '../../lib/rsvp';
+import { IDADES, IDADE_ADULTO, idadeCurta, idadeLabel } from '../../lib/rsvp';
+import { lerPrazo, prazoPassou, textoPrazo } from '../../lib/prazo';
 import { lerCodigo } from '../../lib/acesso';
 import { eMesa, lerPlano, lugaresPorPessoa } from '../../lib/mesas';
 
 export const prerender = false;
 
-const [rows, codigo, { plan }] = await Promise.all([listRsvps(), lerCodigo(), lerPlano()]);
+const [rows, codigo, { plan }, prazo] = await Promise.all([listRsvps(), lerCodigo(), lerPlano(), lerPrazo()]);
 const lugares = lugaresPorPessoa(plan);
 
 const DIA = 86_400_000;
@@ -22,7 +23,7 @@ const data = {
   code: codigo,
   ages: IDADES.map((i) => ({ id: i.id, label: i.label, short: i.curto })),
   adult: IDADE_ADULTO,
-  deadline: { closed: rsvpFechado(hoje), days: Math.ceil((Date.parse(RSVP_FECHA_EM) - hoje) / DIA), wedding: diasCasamento },
+  deadline: { closed: prazoPassou(prazo, hoje), days: Math.ceil((prazo.ate - hoje) / DIA), text: textoPrazo(prazo), wedding: diasCasamento },
   seating: {
     tables: plan.items.filter((i) => eMesa(i.kind)).length,
     seated: Object.keys(plan.seats).length,
@@ -182,7 +183,7 @@ const json = JSON.stringify(data).replace(/</g, '\\u003c');
       $('k-deadline-label').textContent = 'Confirmações';
       $('k-deadline').textContent = 'Encerradas';
     } else $('k-deadline').textContent = D.days;
-    $('k-deadline-note').textContent = `Prazo a 15 jul 2027 · casamento em ${pl(D.wedding, 'dia', 'dias')}`;
+    $('k-deadline-note').innerHTML = `Até ${esc(D.text)} · <a href="/dashboard/partilhar#prazo">mudar</a> · casamento em ${pl(D.wedding, 'dia', 'dias')}`;
 
     /* ============ Partilha ============ */
     const copyRow = (label, value) =>

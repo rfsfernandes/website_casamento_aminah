@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
-import { IDADES, MAX_ACOMPANHANTES, RSVP_FECHA_EM } from '../lib/rsvp';
+import { IDADES, MAX_ACOMPANHANTES } from '../lib/rsvp';
+import { lerPrazo, prazoPassou, textoPrazo } from '../lib/prazo';
 import type { Rsvp } from '../lib/db';
 
 /**
@@ -46,6 +47,20 @@ const programa = [
 ];
 
 const mapa = 'https://www.google.com/maps/search/?api=1&query=Quinta+da+Serralheira+Palmela';
+
+// Prazo para confirmar (escolhido no dashboard) e a contagem decrescente em caixas: dias, horas e minutos.
+// As mesmas regras do rsvpeventapp (packages/themes/src/deadline.ts); o script no fim mantém-na a contar.
+const prazo = modo === 'convite' ? await lerPrazo() : null;
+const fechado = prazo ? prazoPassou(prazo) : false;
+const dataPrazo = prazo ? textoPrazo(prazo, false) : '';
+const UNIDADES: Record<string, [string, string]> = { d: ['dia', 'dias'], h: ['hora', 'horas'], m: ['minuto', 'minutos'] };
+const caixas = (falta: number) => {
+  const s = Math.max(0, Math.floor(falta / 1000));
+  const partes: [string, number][] = [['d', Math.floor(s / 86400)], ['h', Math.floor(s / 3600) % 24], ['m', Math.floor(s / 60) % 60]];
+  return partes
+    .map(([u, n]) => `<span><b>${u === 'd' ? n : String(n).padStart(2, '0')}</b><small>${UNIDADES[u][n === 1 ? 0 : 1]}</small></span>`)
+    .join('');
+};
 ---
 
 <Base
@@ -221,15 +236,30 @@ const mapa = 'https://www.google.com/maps/search/?api=1&query=Quinta+da+Serralhe
         <img class="brinde" src="/img/brinde.webp" width="647" height="614" alt="" loading="lazy" />
       </div>
 
+      {
+        prazo && (
+          <div class="confirma">
+            <h3 class="confirma__t">Confirma até</h3>
+            <p class="confirma__data">
+              {dataPrazo}
+              {prazo.hora && <span> às {prazo.hora}</span>}
+            </p>
+            {!fechado && (
+              <div class="cd" data-countdown data-until={prazo.ate} role="timer" aria-live="off" set:html={caixas(prazo.ate - Date.now())} />
+            )}
+          </div>
+        )
+      }
+
       <div
-        class="cartao-form"
+        class:list={['cartao-form', { 'rsvp-fechado': fechado }]}
         id="rsvp"
         data-editar={aEditar ? '1' : undefined}
       >
         {
           resposta && (
             <div class="ola">
-              <p class="ola__s ola__ja">Já recebemos a resposta. Podes alterá-la aqui até 15 de julho de 2027.</p>
+              <p class="ola__s ola__ja">Já recebemos a resposta. Podes alterá-la aqui até {prazo && textoPrazo(prazo)}.</p>
             </div>
           )
         }
@@ -419,20 +449,39 @@ const mapa = 'https://www.google.com/maps/search/?api=1&query=Quinta+da+Serralhe
         </div>
 
         <div class="fechado">
-          <p class="obrigado__t">As confirmações estão encerradas</p>
-          <p class="obrigado__s">
-            O prazo para confirmar presença terminou a 15 de julho de 2027.
-            Se precisares de falar connosco, liga à <a href="tel:+351917621541">Aminah</a> ou ao <a href="tel:+351911815228">Luís</a>.
-          </p>
+          <p class="obrigado__t">O tempo para confirmares a tua presença chegou ao fim!</p>
+          <p class="obrigado__s">Se queres MESMO ir, contacta os noivos!</p>
         </div>
 
         <p class="prazo">
-          Confirmem, por favor, a <u>vossa presença até ao dia 15 de Julho de 2027</u>
+          Confirmem, por favor, a <u>vossa presença até ao dia {dataPrazo}{prazo?.hora && ` às ${prazo.hora}`}</u>
         </p>
       </div>
       <!-- Corre logo (antes de a página aparecer) para não mostrar o formulário por um instante depois do prazo. -->
-      <script is:inline define:vars={{ fechaEm: RSVP_FECHA_EM }}>
-        if (Date.now() >= Date.parse(fechaEm)) document.getElementById('rsvp').classList.add('rsvp-fechado');
+      <script is:inline define:vars={{ fechaEm: prazo?.ate ?? 0 }}>
+        if (Date.now() >= fechaEm) document.getElementById('rsvp').classList.add('rsvp-fechado');
+      </script>
+      <!-- A contagem decrescente: atualiza a cada segundo; ao chegar a zero com o formulário aberto, recarrega uma vez. -->
+      <script is:inline>
+        (() => {
+          const el = document.querySelector('[data-countdown]');
+          if (!el) return;
+          const N = { d: ['dia', 'dias'], h: ['hora', 'horas'], m: ['minuto', 'minutos'] };
+          const ate = Number(el.dataset.until);
+          let recarregou = false;
+          const tick = () => {
+            const s = Math.max(0, Math.floor((ate - Date.now()) / 1000));
+            const p = [['d', Math.floor(s / 86400)], ['h', Math.floor(s / 3600) % 24], ['m', Math.floor(s / 60) % 60]];
+            const html = p.map(([u, n]) => '<span><b>' + (u === 'd' ? n : String(n).padStart(2, '0')) + '</b><small>' + N[u][n === 1 ? 0 : 1] + '</small></span>').join('');
+            if (el.innerHTML !== html) el.innerHTML = html;
+            if (s === 0 && !recarregou) {
+              recarregou = true;
+              setTimeout(() => location.reload(), 1500);
+            }
+          };
+          tick();
+          setInterval(tick, 1000);
+        })();
       </script>
     </section>
   </main>}
@@ -1033,6 +1082,63 @@ const mapa = 'https://www.google.com/maps/search/?api=1&query=Quinta+da+Serralhe
   .contactos a:hover {
     text-decoration: underline;
   }
+  /* ---------- confirma até (prazo e contagem decrescente) ---------- */
+  .confirma {
+    max-width: 1212px;
+    margin: clamp(24px, 3vw, 40px) auto 0;
+    display: grid;
+    gap: 10px;
+    justify-items: center;
+    text-align: center;
+  }
+  .confirma__t {
+    font-family: var(--f-caps);
+    font-weight: 400;
+    text-transform: uppercase;
+    font-size: clamp(1.7rem, 3.07vw, 2.62rem);
+    line-height: 1.2;
+    margin: 0;
+  }
+  .confirma__data {
+    font-family: var(--f-caps);
+    text-transform: uppercase;
+    font-size: clamp(1.3rem, 2.3vw, 1.96rem);
+    line-height: 1.3;
+    margin: 0;
+  }
+  .confirma .cd {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 6px;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .confirma .cd :global(span) {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    min-width: clamp(72px, 9vw, 104px);
+    padding: 14px 10px 12px;
+    background: #fff;
+    border-radius: 8px;
+  }
+  .confirma .cd :global(b) {
+    font-family: var(--f-titulo);
+    font-variation-settings: 'opsz' 100;
+    font-weight: 400;
+    font-size: clamp(2.2rem, 4vw, 3.2rem);
+    line-height: 1;
+  }
+  .confirma .cd :global(small) {
+    font-family: var(--f-caps);
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .info:has(.rsvp-fechado) .confirma .cd {
+    display: none;
+  }
   .brinde {
     width: clamp(140px, 24vw, 323px);
     margin-right: clamp(0px, 2vw, 34px);
@@ -1467,6 +1573,12 @@ const mapa = 'https://www.google.com/maps/search/?api=1&query=Quinta+da+Serralhe
     .brinde {
       width: 150px;
       margin: 0;
+    }
+    .confirma .cd {
+      gap: 8px;
+    }
+    .confirma .cd :global(span) {
+      min-width: 76px;
     }
   }
 </style>

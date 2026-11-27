@@ -1,12 +1,6 @@
 // Regras do formulário de RSVP, partilhadas entre a página, a API e o dashboard.
 
-/**
- * Fim das confirmações: 16 de julho de 2027, 00:00 em Lisboa (UTC+1 no verão).
- * O dia 15 de julho conta todo. A partir daqui o formulário desaparece e a API recusa respostas.
- */
-export const RSVP_FECHA_EM = '2027-07-15T23:00:00Z';
-
-export const rsvpFechado = (agora = Date.now()) => agora >= Date.parse(RSVP_FECHA_EM);
+// O prazo para confirmar escolhe-se no dashboard: src/lib/prazo.ts.
 
 /**
  * Escalões de idade dos acompanhantes (o preço por pessoa depende disto).

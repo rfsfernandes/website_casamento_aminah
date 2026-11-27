@@ -9,7 +9,8 @@ import {
   type Rsvp,
   type RsvpInput,
 } from '../../lib/db';
-import { IDADE_ADULTO, MAX_ACOMPANHANTES, idadeValida, interpretarRestricao, limparEmail, rsvpFechado } from '../../lib/rsvp';
+import { IDADE_ADULTO, MAX_ACOMPANHANTES, idadeValida, interpretarRestricao, limparEmail } from '../../lib/rsvp';
+import { confirmacoesFechadas } from '../../lib/prazo';
 import { enviarConfirmacao, sendRsvpEmail } from '../../lib/email';
 import { temAcesso } from '../../lib/acesso';
 import { ipDe, permitir, sha256, tokenAleatorio } from '../../lib/seguranca';
@@ -35,7 +36,7 @@ export const POST: APIRoute = async ({ request, redirect, cookies, url }) => {
           303,
         );
 
-  if (rsvpFechado())
+  if (await confirmacoesFechadas())
     return reply(410, { ok: false, fechado: true, error: 'As confirmações de presença já estão encerradas.' });
 
   let form: FormData;
